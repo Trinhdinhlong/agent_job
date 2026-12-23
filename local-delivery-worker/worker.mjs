@@ -330,24 +330,35 @@ async function runJob(jobId) {
   }
 
   await heartbeat("COMPLETED", `Dự án #${jobId} đã hoàn tất mọi mốc và chờ bạn bàn giao cho khách!`);
+  await api("POST", "/api/admin/delivery-worker/next");
 }
 
 async function main() {
-  console.log(`[worker] Local Delivery Worker started.`);
+  console.log(`[worker] Local Delivery Worker started (Strict Sequential Mode — NEVER parallel).`);
   console.log(`[worker] Backend: ${BACKEND_URL}`);
   console.log(`[worker] Sandbox Root: ${WORKSPACES_ROOT}`);
-  console.log(`[worker] Waiting for permission + queued job from Web UI / Telegram...`);
+  console.log(`[worker] Waiting for computer delegation + queued job from Web UI / Telegram...`);
+
+  let runningLock = false;
 
   while (true) {
-    try {
-      const st = await api("GET", "/api/admin/delivery-worker/state");
-      if (st.allowed && st.activeJobId && st.status === "QUEUED") {
-        await heartbeat("RUNNING", `Bắt đầu thực thi dự án #${st.activeJobId} trong sandbox...`);
-        await runJob(st.activeJobId);
+    if (!runningLock) {
+      try {
+        const st = await api("GET", "/api/admin/delivery-worker/state");
+        if (st.allowed && st.activeJobId && st.status === "QUEUED") {
+          runningLock = true;
+          try {
+            await heartbeat("RUNNING", `Bắt đầu thực thi tuần tự dự án #${st.activeJobId} trong sandbox...`);
+            await runJob(st.activeJobId);
+          } finally {
+            runningLock = false;
+          }
+        }
+      } catch (err) {
+        runningLock = false;
+        console.error(`[worker] Loop error: ${err.message}`);
+        await heartbeat("PAUSED_FOR_HUMAN", `Lỗi khi chạy: ${err.message}`);
       }
-    } catch (err) {
-      console.error(`[worker] Loop error: ${err.message}`);
-      await heartbeat("PAUSED_FOR_HUMAN", `Lỗi khi chạy: ${err.message}`);
     }
     await new Promise((r) => setTimeout(r, POLL_MS));
   }

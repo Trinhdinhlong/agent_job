@@ -4,10 +4,21 @@ import com.copilot.vlance.bot.TelegramApiClient;
 import com.copilot.vlance.bot.TelegramMessageFormatter;
 import com.copilot.vlance.config.CopilotProperties;
 import com.copilot.vlance.config.LogMasker;
+import com.copilot.vlance.config.TenantContext;
+import com.copilot.vlance.domain.JobMilestoneEntity;
+import com.copilot.vlance.domain.JobWorkspaceEntity;
+import com.copilot.vlance.domain.MilestoneStatus;
+import com.copilot.vlance.domain.WorkspaceStatus;
+import com.copilot.vlance.repository.JobMilestoneRepository;
+import com.copilot.vlance.repository.JobWorkspaceRepository;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Deque;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
@@ -22,6 +33,8 @@ import java.util.concurrent.atomic.AtomicReference;
 public class DeliveryWorkerControlService {
 
     private final AtomicBoolean allowed = new AtomicBoolean(false);
+    private final AtomicReference<String> delegationMode = new AtomicReference<>("MANUAL");
+    private final Deque<Long> jobQueue = new ArrayDeque<>();
     private final AtomicReference<Long> activeJobId = new AtomicReference<>(null);
     private final AtomicReference<String> status = new AtomicReference<>("IDLE");
     private final AtomicReference<String> pausedReason = new AtomicReference<>(null);
@@ -41,21 +54,29 @@ public class DeliveryWorkerControlService {
     private final TelegramApiClient telegramApiClient;
     private final TelegramMessageFormatter formatter;
     private final CopilotProperties properties;
+    private final JobWorkspaceRepository workspaceRepository;
+    private final JobMilestoneRepository milestoneRepository;
 
     public DeliveryWorkerControlService(AuditLogService auditLogService,
                                         TelegramApiClient telegramApiClient,
                                         TelegramMessageFormatter formatter,
-                                        CopilotProperties properties) {
+                                        CopilotProperties properties,
+                                        JobWorkspaceRepository workspaceRepository,
+                                        JobMilestoneRepository milestoneRepository) {
         this.auditLogService = auditLogService;
         this.telegramApiClient = telegramApiClient;
         this.formatter = formatter;
         this.properties = properties;
+        this.workspaceRepository = workspaceRepository;
+        this.milestoneRepository = milestoneRepository;
     }
 
-    public Map<String, Object> getState() {
+    public synchronized Map<String, Object> getState() {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("allowed", allowed.get());
+        m.put("delegationMode", delegationMode.get());
         m.put("activeJobId", activeJobId.get());
+        m.put("jobQueue", new ArrayList<>(jobQueue));
         m.put("status", status.get());
         m.put("pausedReason", pausedReason.get());
         m.put("pausedMilestoneId", pausedMilestoneId.get());
@@ -72,18 +93,20 @@ public class DeliveryWorkerControlService {
         return m;
     }
 
-    public Map<String, Object> setPermission(boolean enable, String actor) {
+    public synchronized Map<String, Object> setPermission(boolean enable, String actor) {
         allowed.set(enable);
         if (!enable) {
+            delegationMode.set("MANUAL");
+            jobQueue.clear();
             status.set("IDLE");
             activeJobId.set(null);
             pausedReason.set(null);
             pausedMilestoneId.set(null);
             resumeNote.set(null);
             clearApprovalFields();
-            lastLog.set("Đã tắt quyền Agent tự làm việc trên máy");
+            lastLog.set("Đã thu hồi quyền nhượng quyền sử dụng máy tính");
         } else {
-            lastLog.set("Đã cấp quyền Sandbox (workspaces/) — chờ bạn chọn dự án để Agent chạy");
+            lastLog.set("Đã bật quyền — chọn dự án hoặc bật Nhượng quyền tự làm lần lượt");
         }
         updatedBy.set(actor);
         updatedAt.set(Instant.now());
@@ -91,21 +114,153 @@ public class DeliveryWorkerControlService {
         return getState();
     }
 
-    public boolean queueJob(Long jobId, String actor) {
+    /**
+     * Grants computer delegation: scans all confirmed workspaces with unfinished milestones,
+     * queues them strictly sequentially (NEVER parallel), and starts the first one (or selectedJobId first).
+     */
+    public synchronized Map<String, Object> delegateComputer(boolean autoSequential, Long preferredJobId, String actor) {
+        allowed.set(true);
+        delegationMode.set(autoSequential ? "AUTO_SEQUENTIAL" : "MANUAL");
+        jobQueue.clear();
+
+        Long tenantId = TenantContext.currentTenantId();
+        List<Long> unfinishedJobIds = new ArrayList<>();
+        if (autoSequential) {
+            List<JobWorkspaceEntity> allWs = workspaceRepository.findAllByOrderByCreatedAtDesc();
+            for (JobWorkspaceEntity ws : allWs) {
+                if (tenantId != null && ws.getTenantId() != null && !tenantId.equals(ws.getTenantId())) {
+                    continue;
+                }
+                if (ws.getWorkspaceStatus() == WorkspaceStatus.COMPLETED) {
+                    continue;
+                }
+                Long jId = ws.getJob().getId();
+                List<JobMilestoneEntity> ms = milestoneRepository.findByJobIdOrderByIdAsc(jId);
+                boolean hasPending = ms.isEmpty() || ms.stream().anyMatch(m -> m.getStatus() != MilestoneStatus.DONE);
+                if (hasPending) {
+                    unfinishedJobIds.add(jId);
+                }
+            }
+        }
+
+        if (preferredJobId != null) {
+            unfinishedJobIds.remove(preferredJobId);
+            unfinishedJobIds.add(0, preferredJobId);
+        }
+
+        boolean currentlyBusy = isBusyStatus(status.get()) && activeJobId.get() != null;
+        if (currentlyBusy) {
+            Long current = activeJobId.get();
+            for (Long id : unfinishedJobIds) {
+                if (!id.equals(current) && !jobQueue.contains(id)) {
+                    jobQueue.addLast(id);
+                }
+            }
+            lastLog.set("Đang làm tuần tự dự án #" + current + " (không chạy song song). Hàng đợi kế tiếp: " + jobQueue);
+        } else if (!unfinishedJobIds.isEmpty()) {
+            Long first = unfinishedJobIds.get(0);
+            activeJobId.set(first);
+            status.set("QUEUED");
+            pausedReason.set(null);
+            pausedMilestoneId.set(null);
+            resumeNote.set(null);
+            clearApprovalFields();
+            for (int i = 1; i < unfinishedJobIds.size(); i++) {
+                jobQueue.addLast(unfinishedJobIds.get(i));
+            }
+            lastLog.set("Đã nhận nhượng quyền (tuần tự 1 việc/lần): bắt đầu dự án #" + first
+                    + (jobQueue.isEmpty() ? "" : ", kế tiếp: " + jobQueue));
+        } else {
+            activeJobId.set(null);
+            status.set("IDLE");
+            lastLog.set("Đã nhận nhượng quyền — hiện chưa có dự án nào còn đầu việc dở.");
+        }
+
+        updatedBy.set(actor);
+        updatedAt.set(Instant.now());
+        auditLogService.record(actor, "DELIVERY_WORKER_DELEGATE", "WORKSPACE", "LOCAL_WORKER",
+                "mode=" + delegationMode.get() + ", active=" + activeJobId.get() + ", queue=" + jobQueue);
+
+        sendTelegramDelegationSummary(activeJobId.get(), new ArrayList<>(jobQueue));
+        return getState();
+    }
+
+    public synchronized boolean queueJob(Long jobId, String actor) {
         if (!allowed.get() || jobId == null) {
             return false;
         }
+        // Strict non-parallel enforcement: if another job is active, enqueue instead of running in parallel
+        if (isBusyStatus(status.get()) && activeJobId.get() != null && !activeJobId.get().equals(jobId)) {
+            jobQueue.remove(jobId);
+            jobQueue.addFirst(jobId);
+            lastLog.set("Đang làm dự án #" + activeJobId.get() + " (không chạy song song) — đã xếp dự án #" + jobId + " lên vị trí kế tiếp.");
+            updatedBy.set(actor);
+            updatedAt.set(Instant.now());
+            auditLogService.record(actor, "DELIVERY_WORKER_ENQUEUE_NEXT", "WORKSPACE", String.valueOf(jobId),
+                    "active=" + activeJobId.get() + ", queue=" + jobQueue);
+            return true;
+        }
+
+        jobQueue.remove(jobId);
         activeJobId.set(jobId);
         status.set("QUEUED");
         pausedReason.set(null);
         pausedMilestoneId.set(null);
         resumeNote.set(null);
         clearApprovalFields();
-        lastLog.set("Đã giao dự án #" + jobId + " cho Local Delivery Worker");
+        lastLog.set("Đã giao dự án #" + jobId + " cho Local Delivery Worker (chạy tuần tự 1 việc)");
         updatedBy.set(actor);
         updatedAt.set(Instant.now());
         auditLogService.record(actor, "DELIVERY_WORKER_QUEUE", "WORKSPACE", String.valueOf(jobId), "status=QUEUED");
         return true;
+    }
+
+    /**
+     * Called by worker after finishing the current job to pop the next sequential job (if any).
+     */
+    public synchronized Map<String, Object> advanceNext() {
+        if (!allowed.get()) {
+            activeJobId.set(null);
+            status.set("IDLE");
+            return getState();
+        }
+        Long nextId = jobQueue.pollFirst();
+        if (nextId != null) {
+            activeJobId.set(nextId);
+            status.set("QUEUED");
+            pausedReason.set(null);
+            pausedMilestoneId.set(null);
+            resumeNote.set(null);
+            clearApprovalFields();
+            lastLog.set("Hoàn tất việc trước — tự động chuyển sang dự án kế tiếp #" + nextId);
+        } else {
+            activeJobId.set(null);
+            status.set("COMPLETED");
+            lastLog.set("Đã hoàn tất toàn bộ hàng đợi đầu việc còn dở!");
+        }
+        updatedAt.set(Instant.now());
+        lastHeartbeatAt.set(Instant.now());
+        return getState();
+    }
+
+    private boolean isBusyStatus(String st) {
+        return "QUEUED".equals(st) || "RUNNING".equals(st)
+                || "WAITING_APPROVAL".equals(st) || "PAUSED_FOR_HUMAN".equals(st) || "WAITING_QA".equals(st);
+    }
+
+    private void sendTelegramDelegationSummary(Long firstJobId, List<Long> queue) {
+        String chatId = properties.getTelegram().getChatId();
+        if (!telegramApiClient.isReady() || chatId == null || chatId.isBlank()) {
+            return;
+        }
+        String body = firstJobId == null
+                ? "Hiện không có dự án nào còn đầu việc dở cần làm."
+                : "Bắt đầu dự án <code>#" + firstJobId + "</code>"
+                + (queue.isEmpty() ? " (không còn việc nào khác trong hàng đợi)." : " → Kế tiếp lần lượt: <code>" + queue + "</code>.");
+        telegramApiClient.sendHtmlMessage(chatId,
+                "<b>[NHƯỢNG QUYỀN MÁY TÍNH] Chế độ tuần tự (1 việc/lần, không song song)</b>\n• " + body
+                        + "\n• Mọi thao tác thư mục/app đều sẽ xin phép bạn trước qua <code>/approve_worker</code> hoặc <code>/deny_worker</code>.",
+                null);
     }
 
     public Map<String, Object> pauseForHuman(Long jobId, Long milestoneId, String reason, String kind) {

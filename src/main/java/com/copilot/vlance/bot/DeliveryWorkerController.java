@@ -34,6 +34,21 @@ public class DeliveryWorkerController {
         return ResponseEntity.ok(controlService.setPermission(allowed, actor));
     }
 
+    @PostMapping("/delegate")
+    public ResponseEntity<Map<String, Object>> delegateComputer(@RequestBody(required = false) Map<String, Object> body,
+                                                                HttpServletRequest request) {
+        boolean autoSequential = body == null || !Boolean.FALSE.equals(body.get("autoSequential"));
+        Long preferredJobId = (body == null || body.get("preferredJobId") == null)
+                ? null
+                : Long.valueOf(String.valueOf(body.get("preferredJobId")));
+        return ResponseEntity.ok(controlService.delegateComputer(autoSequential, preferredJobId, resolveActor(request)));
+    }
+
+    @PostMapping("/next")
+    public ResponseEntity<Map<String, Object>> advanceNext() {
+        return ResponseEntity.ok(controlService.advanceNext());
+    }
+
     @PostMapping("/run/{jobId}")
     public ResponseEntity<Map<String, Object>> queueJob(@PathVariable Long jobId,
                                                         HttpServletRequest request) {

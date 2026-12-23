@@ -22,7 +22,9 @@ interface WorkspaceItem {
 
 interface WorkerState {
   allowed: boolean;
+  delegationMode?: string;
   activeJobId: number | null;
+  jobQueue?: number[];
   status: string;
   pausedReason?: string | null;
   pausedMilestoneId?: number | null;
@@ -64,6 +66,24 @@ export function DeliveryPage() {
     }, 5000);
     return () => clearInterval(timer);
   }, []);
+
+  const delegateComputer = async (autoSequential: boolean, preferredJobId?: number) => {
+    try {
+      const st = await apiFetch<WorkerState>("/api/admin/delivery-worker/delegate", {
+        method: "POST",
+        body: JSON.stringify({ autoSequential, preferredJobId })
+      });
+      setWorker(st);
+      setMsg({
+        type: "ok",
+        text: st.activeJobId
+          ? `Đã nhượng quyền máy tính (chạy tuần tự, không song song): bắt đầu dự án #${st.activeJobId}${(st.jobQueue?.length ?? 0) > 0 ? `, kế tiếp: ${st.jobQueue?.map((id) => `#${id}`).join(" -> ")}` : ""}.`
+          : "Đã nhượng quyền máy tính. Hiện chưa có dự án nào còn đầu việc dở."
+      });
+    } catch (e: unknown) {
+      setMsg({ type: "err", text: e instanceof Error ? e.message : String(e) });
+    }
+  };
 
   const toggleWorkerPermission = async (enable: boolean) => {
     try {
@@ -183,23 +203,40 @@ export function DeliveryPage() {
       <div className="card">
         <div className="between">
           <div>
-            <h3>Quyền Agent tự làm việc trên máy (Sandbox workspaces/)</h3>
+            <h3>Nhượng quyền sử dụng máy tính (Tuần tự 1 việc/lần — Không song song)</h3>
             <div className="muted" style={{ marginTop: 4 }}>
-              Agent chỉ được thao tác file &amp; chạy test bên trong thư mục dự án đã chốt. Gặp bước cần xác thực con người hoặc cần bạn nghiệm thu, Agent sẽ tạm dừng và báo qua Telegram.
+              Khi bấm nhượng quyền, Agent tự rà soát các dự án đã xác nhận còn đầu việc dở và làm lần lượt từng việc một (hoặc ưu tiên việc bạn chọn). Mọi thao tác thư mục &amp; app đều xin phép bạn qua Telegram trước.
             </div>
           </div>
           <div className="row">
             <span className={`badge ${worker?.allowed ? "badge-ok" : "badge-info"}`}>
-              {worker?.allowed ? `Đang bật (${worker.status})` : "Đang tắt"}
+              {worker?.allowed ? `Đang nhượng quyền (${worker.status})` : "Đang tắt"}
             </span>
-            <button
-              className={`btn btn-sm ${worker?.allowed ? "" : "btn-primary"}`}
-              onClick={() => void toggleWorkerPermission(!worker?.allowed)}
-            >
-              {worker?.allowed ? "Tắt quyền tự làm việc" : "Cho phép Agent tự làm việc"}
-            </button>
+            {!worker?.allowed ? (
+              <button className="btn btn-sm btn-primary" onClick={() => void delegateComputer(true)}>
+                Nhượng quyền sử dụng máy tính
+              </button>
+            ) : (
+              <>
+                <button className="btn btn-sm" onClick={() => void delegateComputer(true)}>
+                  Rà soát lại việc còn dở
+                </button>
+                <button className="btn btn-sm" onClick={() => void toggleWorkerPermission(false)}>
+                  Thu hồi nhượng quyền
+                </button>
+              </>
+            )}
           </div>
         </div>
+
+        {(worker?.activeJobId || (worker?.jobQueue && worker.jobQueue.length > 0)) && (
+          <div className="muted" style={{ marginTop: 8 }}>
+            Đang thực hiện: <b>{worker.activeJobId ? `Dự án #${worker.activeJobId}` : "Không có"}</b>
+            {worker.jobQueue && worker.jobQueue.length > 0 && (
+              <> | Hàng đợi tuần tự kế tiếp: <code>{worker.jobQueue.map((id) => `#${id}`).join(" -> ")}</code></>
+            )}
+          </div>
+        )}
 
         {worker?.lastLog && (
           <div className="muted" style={{ marginTop: 8 }}>
@@ -263,10 +300,13 @@ export function DeliveryPage() {
                 <span className="badge badge-info">{ws.workspaceStatus === "COMPLETED" ? "Hoàn thành" : ws.workspaceStatus === "IN_REVIEW" ? "Đang nghiệm thu" : "Đang làm"}</span>
                 <button
                   className="btn btn-sm btn-primary"
-                  disabled={!worker?.allowed}
-                  onClick={() => void runJobWithWorker(ws.job.id)}
+                  onClick={() => void (worker?.allowed ? runJobWithWorker(ws.job.id) : delegateComputer(false, ws.job.id))}
                 >
-                  Cho Agent làm dự án này
+                  {worker?.activeJobId === ws.job.id
+                    ? "Đang thực hiện..."
+                    : worker?.activeJobId
+                      ? "Xếp làm kế tiếp"
+                      : "Chọn làm việc này"}
                 </button>
                 <button className="btn btn-sm" onClick={() => void copyHandoff(ws.job.id)}>Sao chép tóm tắt bàn giao</button>
               </div>
