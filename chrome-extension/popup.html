@@ -59,6 +59,17 @@
       padding: 7px 10px;
       font-size: 12px;
     }
+    .quick-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      margin-top: 8px;
+    }
+    .quick-row .btn-ghost {
+      margin-top: 0;
+      padding: 6px 8px;
+      font-size: 11.5px;
+    }
     .status {
       margin-top: 12px;
       padding: 9px 10px;
@@ -88,10 +99,16 @@
 
   <label class="check-row">
     <input id="onlyTech" type="checkbox" checked />
-    Chỉ lấy việc IT / Lập trình phù hợp &amp; còn hạn
+    Chỉ lấy việc IT / Lập trình &amp; Nhập dữ liệu còn hạn
   </label>
 
   <button id="scanBtn" class="btn">Quét việc trên trang vLance này</button>
+
+  <div class="quick-row">
+    <button id="openItBtn" class="btn btn-ghost">Mở IT &amp; Lập trình</button>
+    <button id="openDataBtn" class="btn btn-ghost">Mở Nhập dữ liệu</button>
+  </div>
+
   <button id="openUiBtn" class="btn btn-ghost">Mở bảng điều khiển Web</button>
 
   <div id="status" class="status"></div>
