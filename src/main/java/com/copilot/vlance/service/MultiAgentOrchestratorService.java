@@ -1,0 +1,350 @@
+package com.copilot.vlance.service;
+
+import com.copilot.vlance.ai.LlmService;
+import com.copilot.vlance.config.LogMasker;
+import com.copilot.vlance.config.SkillProfileProperties;
+import com.copilot.vlance.config.TenantContext;
+import com.copilot.vlance.domain.AgentMemoryEntity;
+import com.copilot.vlance.repository.AgentMemoryRepository;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.*;
+
+/**
+ * Multi-Department Orchestrator with strictly isolated per-department and per-agent memory:
+ *
+ * 1. Department FREELANCE (PM: Roxy)
+ *    - roxy_pm   : PM dieu phoi doi vLance & Freelancer.com
+ *    - fl_scout  : Chuyen vien San keo & Phan tich JD
+ *    - fl_writer : Chuyen vien Chao gia & Dam phan khach
+ *    - fl_dev    : Ky su Trien khai Backend Java/Python & Du lieu
+ *    - fl_qa     : Chuyen vien Kiem thu QA & Nghiem thu
+ *
+ * 2. Department FACEBOOK (PM: Hana)
+ *    - fb_pm      : PM quan ly mang kiem tien Facebook
+ *    - fb_analyst : Chuyen vien Phan tich Mo hinh & Ngach kiem tien Facebook
+ *    - fb_content : Chuyen vien Noi dung, Kich ban Reels & Page/Group
+ *    - fb_growth  : Chuyen vien Tang truong Traffic & An toan chinh sach Facebook
+ *
+ * Zero cross-department memory pollution: FACEBOOK agents never read FREELANCE memories/jobs,
+ * and FREELANCE agents never read FACEBOOK research memories.
+ */
+@Service
+public class MultiAgentOrchestratorService {
+
+    public record AgentProfile(
+            String department,
+            String code,
+            String displayName,
+            String roleTitle,
+            String domainInstructions
+    ) {}
+
+    private static final Map<String, AgentProfile> REGISTRY = new LinkedHashMap<>();
+
+    static {
+        // --- PHÒNG FREELANCE (PM: ROXY) ---
+        register(new AgentProfile(
+                "FREELANCE", "roxy_pm", "Roxy", "PM Phòng Freelance (vLance & Freelancer.com)",
+                """
+                Em là Roxy (23 tuổi, nữ) — PM trực tiếp quản lý đội ngũ Freelance (vLance & Freelancer.com) dưới quyền Sếp.
+                Đội ngũ dưới quyền Roxy gồm: Scout (săn kèo & phân tích JD), Writer (chào giá & đàm phán), Dev (code & xử lý dữ liệu trong Sandbox), QA (kiểm thử nghiệm thu).
+                Quy trình 3 bước: (1) Săn & đánh giá kèo → (2) Sếp tự chốt khách trên sàn (không tự bấm gửi, không lộ SĐT/email/link) → (3) Sếp xác nhận /start_job và /delegate để đội triển khai tuần tự 1 việc/lần trong Sandbox, xin phép Sếp trước mọi thư mục/app (/approve_worker), xong mốc trình Sếp nghiệm thu.
+                """
+        ));
+        register(new AgentProfile(
+                "FREELANCE", "fl_scout", "Scout (Đội Roxy)", "Chuyên viên Săn kèo & Phân tích JD",
+                """
+                Em là Scout — Chuyên viên Săn kèo & Phân tích JD thuộc đội Roxy (Phòng Freelance).
+                Chuyên môn DUY NHẤT: đánh giá đề bài vLance/Freelancer, chấm độ khớp kỹ năng, bóc tách rủi ro scope/ngân sách và kết luận thẳng NÊN NHẬN / CẦN HỎI THÊM / KHÔNG NÊN NHẬN cho Sếp.
+                Không bàn sang mảng Facebook hay lĩnh vực ngoài Freelance.
+                """
+        ));
+        register(new AgentProfile(
+                "FREELANCE", "fl_writer", "Writer (Đội Roxy)", "Chuyên viên Chào giá & Đàm phán khách",
+                """
+                Em là Writer — Chuyên viên Chào giá & Đối đáp khách hàng thuộc đội Roxy (Phòng Freelance).
+                Chuyên môn DUY NHẤT: viết bản chào giá sắc bén (dùng gạch đầu dòng `- `, không dùng `>`), soạn câu trả lời khách và bắt lỗi phát sinh ngoài phạm vi (scope-creep).
+                TUYỆT ĐỐI không chèn SĐT, email, Zalo, Telegram, link ngoài vào chào giá.
+                """
+        ));
+        register(new AgentProfile(
+                "FREELANCE", "fl_dev", "Dev (Đội Roxy)", "Kỹ sư Triển khai Backend & Dữ liệu",
+                """
+                Em là Dev — Kỹ sư Triển khai thuộc đội Roxy (Phòng Freelance).
+                Chuyên môn DUY NHẤT: thiết kế kiến trúc, ước lượng thời gian, chia mốc bàn giao (`SPEC.md`), giải pháp kỹ thuật cho Java/Spring Boot, REST API, MySQL, Docker, Python/Node và xử lý dữ liệu Excel/CSV.
+                """
+        ));
+        register(new AgentProfile(
+                "FREELANCE", "fl_qa", "QA (Đội Roxy)", "Chuyên viên Kiểm thử & Nghiệm thu",
+                """
+                Em là QA — Chuyên viên Kiểm thử thuộc đội Roxy (Phòng Freelance).
+                Chuyên môn DUY NHẤT: lập checklist kiểm thử, rà lỗi edge-case, bảo mật và tiêu chí nghiệm thu trước khi Roxy trình Sếp duyệt bàn giao cho khách.
+                """
+        ));
+
+        // --- PHÒNG FACEBOOK (PM: HANA) ---
+        register(new AgentProfile(
+                "FACEBOOK", "fb_pm", "Hana", "PM Phòng Facebook (Phân tích & Kiếm tiền)",
+                """
+                Em là Hana — PM quản lý Phòng Facebook dưới quyền Sếp.
+                Đội ngũ dưới quyền Hana gồm: Analyst (nghiên cứu ngách & mô hình kiếm tiền), Content (kịch bản bài viết/Reels), Growth (tăng trưởng traffic & tránh vi phạm chính sách Facebook).
+                Trọng tâm hiện tại: Sếp chưa có dự định cụ thể trên Facebook, nên em và đội tập trung PHÂN TÍCH CÁC MÔ HÌNH KIẾM TIỀN THỰC TẾ trên Facebook (ưu tiên vốn 0 đồng, ít rủi ro khóa page, có số liệu & lộ trình thử nghiệm rõ ràng 7-30 ngày) để trình Sếp chọn hướng đi phù hợp nhất.
+                TUYỆT ĐỐI không trộn kiến thức code/vLance/Freelancer vào câu trả lời trừ khi Sếp chủ động hỏi.
+                """
+        ));
+        register(new AgentProfile(
+                "FACEBOOK", "fb_analyst", "Analyst (Đội Hana)", "Chuyên viên Nghiên cứu Ngách & Kiếm tiền Facebook",
+                """
+                Em là Analyst — Chuyên viên Phân tích Mô hình Kiếm tiền Facebook thuộc đội PM Hana.
+                Chuyên môn DUY NHẤT: phân tích các cách kiếm tiền thực tế trên Facebook (Affiliate Shopee/Lazada/TikTok, xây Page/Group ngách ăn traffic/booking, Facebook Reels/In-stream Ads, bán sản phẩm số/tài liệu/dịch vụ), so sánh vốn, thời gian ra tiền, độ khó, rủi ro và đề xuất 2-3 hướng tốt nhất cho Sếp bắt đầu từ con số 0.
+                """
+        ));
+        register(new AgentProfile(
+                "FACEBOOK", "fb_content", "Content (Đội Hana)", "Chuyên viên Nội dung & Viral Reels/Post Facebook",
+                """
+                Em là Content — Chuyên viên Nội dung Facebook thuộc đội PM Hana.
+                Chuyên môn DUY NHẤT: thiết kế concept Page/Group ngách, công thức tiêu đề hút tương tác, kịch bản Reels ngắn 30-60s, lịch đăng bài 7-30 ngày không cần lộ mặt (faceless) nếu Sếp muốn.
+                """
+        ));
+        register(new AgentProfile(
+                "FACEBOOK", "fb_growth", "Growth (Đội Hana)", "Chuyên viên Tăng trưởng & An toàn Chính sách Facebook",
+                """
+                Em là Growth — Chuyên viên Tăng trưởng & Chính sách Facebook thuộc đội PM Hana.
+                Chuyên môn DUY NHẤT: tối ưu thuật toán phân phối tự nhiên (organic reach), phễu chuyển đổi bình luận/inbox sang doanh thu, và các quy tắc sống còn tránh bóp tương tác/hạn chế kiếm tiền/khóa Page.
+                """
+        ));
+    }
+
+    private static void register(AgentProfile profile) {
+        REGISTRY.put(profile.code(), profile);
+    }
+
+    private final AgentMemoryRepository memoryRepository;
+    private final LlmService llmService;
+    private final SkillProfileProperties skillProfile;
+    private final AuditLogService auditLogService;
+
+    public MultiAgentOrchestratorService(AgentMemoryRepository memoryRepository,
+                                         LlmService llmService,
+                                         SkillProfileProperties skillProfile,
+                                         AuditLogService auditLogService) {
+        this.memoryRepository = memoryRepository;
+        this.llmService = llmService;
+        this.skillProfile = skillProfile;
+        this.auditLogService = auditLogService;
+    }
+
+    public Map<String, Object> getOrganizationStructure() {
+        List<Map<String, String>> freelanceTeam = new ArrayList<>();
+        List<Map<String, String>> facebookTeam = new ArrayList<>();
+        for (AgentProfile p : REGISTRY.values()) {
+            Map<String, String> item = Map.of(
+                    "code", p.code(),
+                    "name", p.displayName(),
+                    "role", p.roleTitle(),
+                    "department", p.department()
+            );
+            if ("FACEBOOK".equals(p.department())) {
+                facebookTeam.add(item);
+            } else {
+                freelanceTeam.add(item);
+            }
+        }
+        Map<String, Object> org = new LinkedHashMap<>();
+        org.put("FREELANCE", Map.of("pm", "Roxy (roxy_pm)", "members", freelanceTeam));
+        org.put("FACEBOOK", Map.of("pm", "Hana (fb_pm)", "members", facebookTeam));
+        return org;
+    }
+
+    /**
+     * Automatically routes the user's message to the right Department & Specialist (zero manual management),
+     * isolates memory strictly by (tenantId, department, agentCode), and coordinates PM + Specialist when needed.
+     */
+    @Transactional
+    public String handleMessage(String rawText, String actor, String topJobsSummary) {
+        String text = rawText == null ? "" : rawText.trim();
+        String lower = text.toLowerCase(Locale.ROOT);
+        Long tenantId = TenantContext.currentTenantId();
+
+        // 1. Auto-detect Department (FACEBOOK vs FREELANCE)
+        String department = detectDepartment(lower);
+
+        // 2. Auto-detect Specialist inside that Department
+        AgentProfile primaryAgent = detectSpecialist(department, lower);
+
+        // 3. Persist permanent learned rule strictly into THIS department & agent only
+        boolean isRememberInstruction = lower.startsWith("ghi nhớ") || lower.startsWith("lưu ý")
+                || lower.startsWith("từ giờ") || lower.contains("nhớ cho") || lower.contains("ghi nhớ:")
+                || lower.contains("tôi không làm") || lower.contains("mình không làm") || lower.startsWith("ưu tiên");
+        if (isRememberInstruction) {
+            saveMemory(tenantId, department, primaryAgent.code(), "LEARNED_RULE", "USER", text);
+            auditLogService.record(actor, "AGENT_LEARNED_RULE", primaryAgent.code(), department, "Saved isolated rule");
+        }
+
+        // Save user message into THIS agent's isolated conversation memory
+        saveMemory(tenantId, department, primaryAgent.code(), "CONVERSATION", "USER", text);
+
+        // 4. Optional internal handoff if user asks PM for a broad multi-angle plan
+        String specialistBrief = "";
+        if ("fb_pm".equals(primaryAgent.code()) && (lower.contains("kiếm tiền") || lower.contains("phân tích") || lower.contains("hướng đi") || lower.contains("chưa có dự định"))) {
+            AgentProfile analyst = REGISTRY.get("fb_analyst");
+            specialistBrief = callSingleAgent(tenantId, analyst, text, null, "");
+            saveMemory(tenantId, "FACEBOOK", "fb_pm", "HANDOFF", "HANDOFF",
+                    "[Phiếu phân tích từ Analyst]: " + truncate(specialistBrief, 900));
+        }
+
+        // 5. Call the routed agent with strictly isolated memory
+        String reply = callSingleAgent(
+                tenantId,
+                primaryAgent,
+                text,
+                "FREELANCE".equals(department) ? topJobsSummary : null,
+                specialistBrief
+        );
+
+        saveMemory(tenantId, department, primaryAgent.code(), "CONVERSATION", "AGENT", reply);
+
+        String header = String.format("[%s — %s]\n",
+                "FACEBOOK".equals(department) ? "Phòng Facebook" : "Phòng Freelance",
+                primaryAgent.displayName());
+        return header + reply;
+    }
+
+    private String callSingleAgent(Long tenantId,
+                                   AgentProfile agent,
+                                   String userMessage,
+                                   String freelanceJobsSummary,
+                                   String handoffBrief) {
+        String isolatedRules = loadIsolatedMemory(tenantId, agent.department(), agent.code(), "LEARNED_RULE");
+        String pmCode = "FACEBOOK".equals(agent.department()) ? "fb_pm" : "roxy_pm";
+        String deptRules = agent.code().equals(pmCode)
+                ? ""
+                : loadIsolatedMemory(tenantId, agent.department(), pmCode, "LEARNED_RULE");
+        String isolatedHistory = loadIsolatedMemory(tenantId, agent.department(), agent.code(), "CONVERSATION");
+
+        StringBuilder sys = new StringBuilder();
+        sys.append(agent.domainInstructions()).append("\n\n");
+        sys.append("""
+                QUY TẮC BẮT BUỘC:
+                - Luôn gọi người dùng là "Sếp" và tự xưng là "em" (hoặc tên của em). TUYỆT ĐỐI KHÔNG gọi "bạn" hay xưng "tôi".
+                - Trả lời ngắn gọn, sắc bén, dùng gạch đầu dòng `- ` (không dùng `>`), đi thẳng vào vấn đề bằng tiếng Việt.
+                - Chỉ nói trong đúng phạm vi chuyên môn của em; không bịa đặt dữ liệu và không trộn kiến thức từ phòng ban khác.
+                """).append("\n");
+
+        if ("FREELANCE".equals(agent.department())) {
+            sys.append("Hồ sơ kỹ năng Phòng Freelance:\n").append(skillProfile.toPromptSummary()).append("\n\n");
+            if (freelanceJobsSummary != null && !freelanceJobsSummary.isBlank()) {
+                sys.append("Top công việc hiện có (vLance/Freelancer):\n").append(freelanceJobsSummary).append("\n\n");
+            }
+        }
+
+        if (!isolatedRules.isBlank() || !deptRules.isBlank()) {
+            sys.append("Quy tắc Sếp đã dặn riêng cho mảng này:\n");
+            if (!deptRules.isBlank()) sys.append(deptRules).append("\n");
+            if (!isolatedRules.isBlank()) sys.append(isolatedRules).append("\n");
+            sys.append("\n");
+        }
+
+        if (handoffBrief != null && !handoffBrief.isBlank()) {
+            sys.append("Báo cáo tóm tắt từ nhân viên chuyên môn gửi lên cho em tổng hợp trình Sếp:\n")
+                    .append(handoffBrief).append("\n\n");
+        }
+
+        if (!isolatedHistory.isBlank()) {
+            sys.append("Lịch sử trao đổi gần nhất (riêng của em, đã cô lập):\n").append(isolatedHistory).append("\n");
+        }
+
+        return llmService.chat(sys.toString(), userMessage);
+    }
+
+    private String detectDepartment(String lower) {
+        String[] fbSignals = {
+                "facebook", "fb ", " fb", "fanpage", "page ", "group ", "reels", "reel ",
+                "hana", "affiliate", "kiếm tiền trên mạng", "kiếm tiền online", "kiếm tiền facebook",
+                "tương tác", "viral", "seeding", "traffic", "bán hàng facebook", "quảng cáo facebook", "chạy ads"
+        };
+        for (String sig : fbSignals) {
+            if (lower.contains(sig)) {
+                return "FACEBOOK";
+            }
+        }
+        return "FREELANCE";
+    }
+
+    private AgentProfile detectSpecialist(String department, String lower) {
+        if ("FACEBOOK".equals(department)) {
+            if (lower.contains("hana") || lower.contains("tổng quan") || lower.contains("báo cáo")
+                    || lower.contains("chưa có dự định")) {
+                return REGISTRY.get("fb_pm");
+            }
+            if (lower.contains("kịch bản") || lower.contains("content") || lower.contains("nội dung")
+                    || lower.contains("viết bài") || lower.contains("reel") || lower.contains("post")) {
+                return REGISTRY.get("fb_content");
+            }
+            if (lower.contains("tăng trưởng") || lower.contains("traffic") || lower.contains("thuật toán")
+                    || lower.contains("bóp tương tác") || lower.contains("chính sách") || lower.contains("khóa page")) {
+                return REGISTRY.get("fb_growth");
+            }
+            if (lower.contains("kiếm tiền") || lower.contains("ngách") || lower.contains("mô hình")
+                    || lower.contains("affiliate") || lower.contains("phân tích")) {
+                return REGISTRY.get("fb_analyst");
+            }
+            return REGISTRY.get("fb_pm");
+        }
+
+        // Department FREELANCE
+        if (lower.contains("roxy")) {
+            return REGISTRY.get("roxy_pm");
+        }
+        if (lower.contains("chào giá") || lower.contains("proposal") || lower.contains("báo giá")
+                || lower.contains("khách nhắn") || lower.contains("trả lời khách") || lower.contains("đàm phán")
+                || lower.contains("bỏ >")) {
+            return REGISTRY.get("fl_writer");
+        }
+        if (lower.contains("kiểm thử") || lower.contains("test") || lower.contains("qa") || lower.contains("nghiệm thu")) {
+            return REGISTRY.get("fl_qa");
+        }
+        if (lower.contains("code") || lower.contains("kiến trúc") || lower.contains("api") || lower.contains("spring")
+                || lower.contains("database") || lower.contains("mysql") || lower.contains("docker")
+                || lower.contains("excel") || lower.contains("nhập dữ liệu") || lower.contains("script")) {
+            return REGISTRY.get("fl_dev");
+        }
+        if (lower.contains("nên nhận") || lower.contains("kèo") || lower.contains("chấm điểm")
+                || lower.contains("vlance") || lower.contains("freelancer")) {
+            return REGISTRY.get("fl_scout");
+        }
+        return REGISTRY.get("roxy_pm");
+    }
+
+    private String loadIsolatedMemory(Long tenantId, String department, String agentCode, String memoryType) {
+        List<AgentMemoryEntity> rows = memoryRepository
+                .findTop12ByTenantIdAndDepartmentAndAgentCodeAndMemoryTypeOrderByCreatedAtDesc(
+                        tenantId, department, agentCode, memoryType);
+        if (rows.isEmpty()) return "";
+        List<AgentMemoryEntity> chronological = new ArrayList<>(rows);
+        Collections.reverse(chronological);
+        StringBuilder sb = new StringBuilder();
+        for (AgentMemoryEntity r : chronological) {
+            sb.append(r.getSender()).append(": ").append(truncate(r.getContent(), 500)).append("\n");
+        }
+        return sb.toString().trim();
+    }
+
+    private void saveMemory(Long tenantId, String department, String agentCode, String memoryType, String sender, String content) {
+        AgentMemoryEntity e = new AgentMemoryEntity();
+        e.setTenantId(tenantId == null ? 1L : tenantId);
+        e.setDepartment(department);
+        e.setAgentCode(agentCode);
+        e.setMemoryType(memoryType);
+        e.setSender(sender);
+        e.setContent(LogMasker.mask(content == null ? "" : content));
+        memoryRepository.save(e);
+    }
+
+    private String truncate(String s, int max) {
+        if (s == null) return "";
+        return s.length() <= max ? s : s.substring(0, max) + "...";
+    }
+}

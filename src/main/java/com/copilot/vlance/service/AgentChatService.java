@@ -14,6 +14,7 @@ import com.copilot.vlance.domain.TelegramLinkEntity;
 import com.copilot.vlance.repository.AgentMessageRepository;
 import com.copilot.vlance.repository.FeedbackEventRepository;
 import com.copilot.vlance.repository.TelegramLinkRepository;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -51,6 +52,12 @@ public class AgentChatService {
     private final LlmService llmService;
     private final SkillProfileProperties skillProfile;
     private final CopilotProperties properties;
+    private MultiAgentOrchestratorService multiAgentOrchestrator;
+
+    @Autowired(required = false)
+    public void setMultiAgentOrchestrator(MultiAgentOrchestratorService multiAgentOrchestrator) {
+        this.multiAgentOrchestrator = multiAgentOrchestrator;
+    }
 
     public AgentChatService(AgentMessageRepository messageRepository,
                             FeedbackEventRepository feedbackEventRepository,
@@ -290,8 +297,18 @@ public class AgentChatService {
             return formatReplyAssist(text);
         }
 
-        // 4. Real LLM conversation with multi-turn memory + learned user preferences!
+        // 4. Multi-Department Orchestrator (PM Roxy for Freelance + PM Hana for Facebook, strictly isolated memories)
         if (!"mock".equalsIgnoreCase(llmService.providerName())) {
+            if (multiAgentOrchestrator != null) {
+                try {
+                    String routedReply = multiAgentOrchestrator.handleMessage(text, actor, buildTopJobsText());
+                    if (routedReply != null && !routedReply.isBlank()) {
+                        return routedReply;
+                    }
+                } catch (Exception ex) {
+                    return "Dạ Sếp, kết nối AI vừa bị chập chờn tạm thời (" + ex.getMessage() + "). Sếp nhắn lại giúp em hoặc dùng /kpi, /list, /scan, /reply ạ.";
+                }
+            }
             String recentConversation = buildRecentConversationContext();
             String learnedNotes = buildLearnedPreferencesContext();
             String systemPrompt = """

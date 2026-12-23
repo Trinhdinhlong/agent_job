@@ -4,6 +4,7 @@ import com.copilot.vlance.config.AdminAuthFilter;
 import com.copilot.vlance.domain.AgentMessageEntity;
 import com.copilot.vlance.domain.TelegramLinkEntity;
 import com.copilot.vlance.service.AgentChatService;
+import com.copilot.vlance.service.MultiAgentOrchestratorService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -17,9 +18,17 @@ import java.util.Map;
 public class AgentChatController {
 
     private final AgentChatService chatService;
+    private final MultiAgentOrchestratorService orchestratorService;
 
-    public AgentChatController(AgentChatService chatService) {
+    public AgentChatController(AgentChatService chatService,
+                               MultiAgentOrchestratorService orchestratorService) {
         this.chatService = chatService;
+        this.orchestratorService = orchestratorService;
+    }
+
+    @GetMapping("/org")
+    public Map<String, Object> organization() {
+        return orchestratorService.getOrganizationStructure();
     }
 
     @GetMapping("/messages")
