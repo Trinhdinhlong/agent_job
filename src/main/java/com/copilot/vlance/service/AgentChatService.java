@@ -266,9 +266,11 @@ public class AgentChatService {
             return "Chưa thể quét vLance vì công tắc 'Tự thao tác trình duyệt' đang TẮT. Bạn vào mục 'Bộ quét & Chỉ số' bật công tắc đó lên rồi nhắn lại 'Quét việc vLance' hoặc bấm nút 'Quét vLance (Trình duyệt)'.";
         }
 
-        // 2. Direct natural learning from user instructions ("ghi nhớ:", "từ giờ", "tôi không làm", "lưu ý:", "ưu tiên")
-        if (lower.startsWith("ghi nhớ") || lower.startsWith("lưu ý") || lower.startsWith("từ giờ")
-                || lower.contains("tôi không làm") || lower.contains("mình không làm") || lower.startsWith("ưu tiên")) {
+        // 2. Direct natural learning from user instructions ("ghi nhớ", "nhớ cho", "lưu ý", "từ giờ", "tôi không làm", "ưu tiên")
+        boolean isRememberInstruction = lower.startsWith("ghi nhớ") || lower.startsWith("lưu ý")
+                || lower.startsWith("từ giờ") || lower.contains("nhớ cho") || lower.contains("ghi nhớ:")
+                || lower.contains("tôi không làm") || lower.contains("mình không làm") || lower.startsWith("ưu tiên");
+        if (isRememberInstruction) {
             FeedbackEventEntity learned = new FeedbackEventEntity();
             learned.setTenantId(TenantContext.currentTenantId());
             learned.setAction(FeedbackAction.EDITED_PROPOSAL);
@@ -277,7 +279,9 @@ public class AgentChatService {
             feedbackEventRepository.save(learned);
             auditLogService.record(actor, "CHAT_LEARNED_PREFERENCE", "MEMORY", String.valueOf(learned.getId()),
                     "Learned user preference from chat");
-            return "Mình đã ghi nhớ quy tắc này vào bộ nhớ dài hạn của Trợ lý:\n- \"" + text + "\"\n\nCác lần trao đổi, chấm điểm và tư vấn sau mình sẽ ưu tiên áp dụng đúng quy tắc bạn vừa dặn.";
+            if ("mock".equalsIgnoreCase(llmService.providerName())) {
+                return "Dạ Sếp, em đã ghi nhớ kỹ vào bộ nhớ dài hạn của Roxy rồi ạ:\n- \"" + text + "\"";
+            }
         }
 
         // 3. Client message reply drafting
@@ -328,7 +332,7 @@ public class AgentChatService {
                     return aiReply;
                 }
             } catch (Exception ex) {
-                return "Gọi AI gặp lỗi tạm thời (" + ex.getMessage() + "). Bạn vẫn có thể dùng /kpi, /list, /scan, /reply hoặc /goal.";
+                return "Dạ Sếp, kết nối AI vừa bị chập chờn tạm thời (" + ex.getMessage() + "). Sếp nhắn lại giúp em hoặc dùng /kpi, /list, /scan, /reply ạ.";
             }
         }
 
