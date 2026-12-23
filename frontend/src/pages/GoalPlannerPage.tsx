@@ -46,7 +46,7 @@ export function GoalPlannerPage() {
         })
       });
       setGoalText("");
-      setMsg({ type: "ok", text: "Đã tạo /goal ACTIVE mới" });
+      setMsg({ type: "ok", text: "Đã tạo mục tiêu tìm việc mới." });
       await load();
     } catch (err: unknown) {
       setMsg({ type: "err", text: err instanceof Error ? err.message : String(err) });
@@ -61,7 +61,7 @@ export function GoalPlannerPage() {
       });
       setMsg({
         type: "ok",
-        text: `${res.reason}${res.createdDraftVersionId ? ` (DRAFT id=${res.createdDraftVersionId})` : ""}`
+        text: `${res.reason}${res.createdDraftVersionId ? ` (Đã tạo bản nháp cấu hình #${res.createdDraftVersionId})` : ""}`
       });
       await load();
     } catch (err: unknown) {
@@ -76,29 +76,29 @@ export function GoalPlannerPage() {
 
   return (
     <div>
-      <h1>Goal Planner</h1>
+      <h1>Mục tiêu tìm việc (/goal)</h1>
       {msg && <div className={`alert ${msg.type === "ok" ? "alert-ok" : "alert-err"}`}>{msg.text}</div>}
 
       <form className="card" onSubmit={createGoal}>
-        <h3>Tạo mục tiêu tìm việc</h3>
+        <h3>Tạo mục tiêu mới</h3>
         <div className="row">
           <input
             style={{ flex: 1, minWidth: 260 }}
             value={goalText}
             onChange={(e) => setGoalText(e.target.value)}
-            placeholder="VD: Tìm job Java Spring Boot microservice trên Freelancer >= 200 USD"
+            placeholder="VD: Tìm việc Java Spring Boot backend trên Freelancer từ 200 USD trở lên"
             required
           />
-          <input type="number" style={{ width: 90 }} value={ttlDays} onChange={(e) => setTtlDays(e.target.value)} title="TTL (ngày)" />
-          <input type="number" style={{ width: 90 }} value={maxAdapt} onChange={(e) => setMaxAdapt(e.target.value)} title="Max đổi/ngày" />
-          <button type="submit" className="btn btn-primary">Tạo Goal</button>
+          <input type="number" style={{ width: 95 }} value={ttlDays} onChange={(e) => setTtlDays(e.target.value)} title="Số ngày hiệu lực" />
+          <input type="number" style={{ width: 95 }} value={maxAdapt} onChange={(e) => setMaxAdapt(e.target.value)} title="Số lần tự điều chỉnh tối đa/ngày" />
+          <button type="submit" className="btn btn-primary">Tạo mục tiêu</button>
         </div>
       </form>
 
       <div className="card">
         <table className="table">
           <thead>
-            <tr><th>ID</th><th>Goal</th><th>Status</th><th>Platforms / Pages</th><th>Queries</th><th>Adapt/Day</th><th>Actions</th></tr>
+            <tr><th>Mã</th><th>Mục tiêu</th><th>Trạng thái</th><th>Sàn / Số trang</th><th>Từ khóa sinh ra</th><th>Điều chỉnh/ngày</th><th>Thao tác</th></tr>
           </thead>
           <tbody>
             {goals.map((g) => (
@@ -108,16 +108,16 @@ export function GoalPlannerPage() {
                   <div style={{ fontWeight: 500 }}>{g.goalText}</div>
                   <div className="muted">{g.lastAdaptationReason}</div>
                 </td>
-                <td><span className={`badge ${g.status === "ACTIVE" ? "badge-ok" : "badge-warn"}`}>{g.status}</span></td>
-                <td>{g.targetPlatforms} ({g.plannedMaxPages}p)</td>
+                <td><span className={`badge ${g.status === "ACTIVE" ? "badge-ok" : "badge-warn"}`}>{g.status === "ACTIVE" ? "Đang chạy" : g.status === "PAUSED" ? "Tạm dừng" : "Hết hạn"}</span></td>
+                <td>{g.targetPlatforms} ({g.plannedMaxPages} trang)</td>
                 <td><code>{g.generatedQueriesJson}</code></td>
                 <td>{g.adaptationsToday}/{g.maxAdaptationsPerDay}</td>
                 <td>
                   <div className="row">
-                    <button className="btn btn-sm" onClick={() => void adaptGoal(g.id, 2, 0, false)}>Adapt (0-job)</button>
-                    <button className="btn btn-sm" onClick={() => void adaptGoal(g.id, 0, 55, true)}>Adapt (Noise + DRAFT)</button>
+                    <button className="btn btn-sm" onClick={() => void adaptGoal(g.id, 2, 0, false)}>Mở rộng (0 việc)</button>
+                    <button className="btn btn-sm" onClick={() => void adaptGoal(g.id, 0, 55, true)}>Siết lọc + Nháp</button>
                     <button className="btn btn-sm" onClick={() => void setStatus(g.id, g.status === "ACTIVE" ? "PAUSED" : "ACTIVE")}>
-                      {g.status === "ACTIVE" ? "Pause" : "Resume"}
+                      {g.status === "ACTIVE" ? "Tạm dừng" : "Tiếp tục"}
                     </button>
                   </div>
                 </td>

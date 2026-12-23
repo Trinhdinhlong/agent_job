@@ -54,7 +54,7 @@ export function CollectorsPage() {
     setBusy(true);
     try {
       const res = await apiFetch<{ totalFetched: number; totalSkippedDuplicate: number }>("/api/admin/scan-now", { method: "POST" });
-      setMsg(`Scan hoàn tất: fetched=${res.totalFetched}, deduped=${res.totalSkippedDuplicate}`);
+      setMsg(`Quét xong: lấy về ${res.totalFetched} tin, bỏ qua trùng ${res.totalSkippedDuplicate} tin.`);
       await load();
     } catch (e: unknown) {
       setMsg(e instanceof Error ? e.message : String(e));
@@ -66,7 +66,7 @@ export function CollectorsPage() {
   const toggleDryRun = async () => {
     if (!kpi) return;
     const next = !kpi.dryRun;
-    if (!next && !confirm("Tắt DRY-RUN để chạy LIVE thật?")) return;
+    if (!next && !confirm("Tắt chế độ chạy thử (DRY-RUN) để chuyển sang chạy thật?")) return;
     await apiFetch("/api/admin/collector/dry-run", {
       method: "POST",
       body: JSON.stringify({ dryRun: next })
@@ -77,13 +77,13 @@ export function CollectorsPage() {
   return (
     <div>
       <div className="between" style={{ marginBottom: 16 }}>
-        <h1 style={{ margin: 0 }}>Collectors &amp; KPI</h1>
+        <h1 style={{ margin: 0 }}>Bộ quét &amp; Chỉ số</h1>
         <div className="row">
           <button className="btn" onClick={() => void toggleDryRun()}>
-            Mode: {kpi?.dryRun ? "DRY-RUN" : "LIVE"}
+            Chế độ: {kpi?.dryRun ? "Chạy thử (DRY-RUN)" : "Chạy thật (LIVE)"}
           </button>
           <button className="btn btn-primary" disabled={busy} onClick={() => void triggerScan()}>
-            Scan Now
+            Quét ngay
           </button>
         </div>
       </div>
@@ -93,45 +93,45 @@ export function CollectorsPage() {
       {kpi && (
         <div className="kpi-grid">
           <div className="kpi-box">
-            <div className="kpi-label">Budget Today</div>
+            <div className="kpi-label">Ngân sách AI hôm nay</div>
             <div className="kpi-val">{kpi.llmCost.budgetUsedPctToday.toFixed(1)}%</div>
-            <div className="muted">Cap ${kpi.llmCost.dailyBudgetUsd}/day</div>
+            <div className="muted">Giới hạn ${kpi.llmCost.dailyBudgetUsd}/ngày</div>
           </div>
           <div className="kpi-box">
-            <div className="kpi-label">Circuit Breaker</div>
-            <div className="kpi-val">{kpi.llmCost.circuitBreakerTripped ? "TRIPPED" : "OK"}</div>
-            <div className="muted">{kpi.llmCost.totalCalls} calls (7d)</div>
+            <div className="kpi-label">Ngắt mạch chi phí</div>
+            <div className="kpi-val">{kpi.llmCost.circuitBreakerTripped ? "ĐÃ NGẮT" : "Bình thường"}</div>
+            <div className="muted">{kpi.llmCost.totalCalls} lượt gọi (7 ngày)</div>
           </div>
           <div className="kpi-box">
-            <div className="kpi-label">ContactGuard Blocks</div>
+            <div className="kpi-label">Chặn lọt liên hệ</div>
             <div className="kpi-val">{kpi.guardrailStats.contactGuardBlocks}</div>
-            <div className="muted">Scope creep: {kpi.guardrailStats.scopeCreepCount}</div>
+            <div className="muted">Phát sinh ngoài phạm vi: {kpi.guardrailStats.scopeCreepCount}</div>
           </div>
           <div className="kpi-box">
-            <div className="kpi-label">28d Gate Decision</div>
-            <div className="kpi-val">{gate?.decision ?? "-"}</div>
-            <div className="muted">{gate?.blockingReasons.length ?? 0} blockers</div>
+            <div className="kpi-label">Đánh giá 28 ngày</div>
+            <div className="kpi-val">{gate?.decision === "READY_FOR_NEXT_PHASE" ? "Sẵn sàng" : "Chưa đạt"}</div>
+            <div className="muted">{gate?.blockingReasons.length ?? 0} điểm cần xử lý</div>
           </div>
         </div>
       )}
 
       {kpi && (
         <div className="card">
-          <h3>Collectors Status</h3>
+          <h3>Trạng thái bộ quét từng sàn</h3>
           <table className="table">
             <thead>
-              <tr><th>Platform</th><th>Enabled</th><th>0-Job Streak</th><th>Fetched / Deduped / Filtered / Scored / Notified</th><th>Last Run</th></tr>
+              <tr><th>Nền tảng</th><th>Trạng thái</th><th>Chuỗi 0 việc</th><th>Lấy về / Trùng / Lọc bỏ / Chấm / Thông báo</th><th>Lần quét cuối</th></tr>
             </thead>
             <tbody>
               {Object.entries(kpi.collectorStatus).map(([src, st]) => {
                 const m = kpi.jobsBySource[src];
                 return (
                   <tr key={src}>
-                    <td style={{ fontWeight: 500 }}>{src}</td>
-                    <td><span className={`badge ${st.enabled ? "badge-ok" : "badge-warn"}`}>{st.enabled ? "ENABLED" : "DISABLED"}</span></td>
+                    <td style={{ fontWeight: 500 }}>{src === "VLANCE" ? "vLance" : "Freelancer.com"}</td>
+                    <td><span className={`badge ${st.enabled ? "badge-ok" : "badge-warn"}`}>{st.enabled ? "Đang bật" : "Đang tắt"}</span></td>
                     <td>{st.zeroJobStreak}</td>
                     <td>{m ? `${m.fetched} / ${m.deduped} / ${m.filteredOut} / ${m.scored} / ${m.notified}` : "-"}</td>
-                    <td className="muted">{st.lastRunAt || "-"}</td>
+                    <td className="muted">{st.lastRunAt || "Chưa chạy"}</td>
                   </tr>
                 );
               })}
@@ -142,7 +142,7 @@ export function CollectorsPage() {
 
       {gate && (
         <div className="card">
-          <h3>Week 4 Gate Review Summary (28d)</h3>
+          <h3>Báo cáo tổng kết 28 ngày</h3>
           <pre className="pre">{gate.markdownSummary}</pre>
         </div>
       )}

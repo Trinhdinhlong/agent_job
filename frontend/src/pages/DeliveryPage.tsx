@@ -53,7 +53,7 @@ export function DeliveryPage() {
     try {
       await apiFetch(`/api/admin/delivery/workspaces/${jobId}/milestones`, {
         method: "POST",
-        body: JSON.stringify({ title, acceptanceCriteria: "Pass unit test & demo" })
+        body: JSON.stringify({ title, acceptanceCriteria: "Đạt kiểm thử và demo" })
       });
       setNewTitle((prev) => ({ ...prev, [jobId]: "" }));
       await load();
@@ -68,7 +68,7 @@ export function DeliveryPage() {
         method: "PATCH",
         body: JSON.stringify({ workspaceStatus, deliveryNotes: notes[jobId] })
       });
-      setMsg({ type: "ok", text: `Workspace Job #${jobId} -> ${workspaceStatus}` });
+      setMsg({ type: "ok", text: `Đã cập nhật dự án #${jobId} -> ${workspaceStatus}` });
       await load();
     } catch (e: unknown) {
       setMsg({ type: "err", text: e instanceof Error ? e.message : String(e) });
@@ -81,7 +81,7 @@ export function DeliveryPage() {
       await navigator.clipboard.writeText(res.summaryText);
       setMsg({
         type: res.guardrailPassed ? "ok" : "err",
-        text: `Đã copy tóm tắt bàn giao Job #${jobId} (ContactGuard=${res.guardrailPassed ? "PASS" : "BLOCK"})`
+        text: `Đã sao chép bản tóm tắt bàn giao #${jobId} (Kiểm tra liên hệ: ${res.guardrailPassed ? "ĐẠT" : "CẢNH BÁO"})`
       });
     } catch (e: unknown) {
       setMsg({ type: "err", text: e instanceof Error ? e.message : String(e) });
@@ -90,7 +90,7 @@ export function DeliveryPage() {
 
   return (
     <div>
-      <h1>Delivery Workspaces</h1>
+      <h1>Bàn giao dự án</h1>
       {msg && <div className={`alert ${msg.type === "ok" ? "alert-ok" : "alert-err"}`}>{msg.text}</div>}
 
       {items.map(({ workspace: ws, milestones }) => {
@@ -99,36 +99,36 @@ export function DeliveryPage() {
         return (
           <div className="card" key={ws.id}>
             <div className="between">
-              <h3>Job #{ws.job.id}: {ws.job.title}</h3>
+              <h3>Dự án #{ws.job.id}: {ws.job.title}</h3>
               <div className="row">
-                <span className="badge badge-info">{ws.workspaceStatus}</span>
-                <button className="btn btn-sm" onClick={() => void copyHandoff(ws.job.id)}>Copy Handoff</button>
+                <span className="badge badge-info">{ws.workspaceStatus === "COMPLETED" ? "Hoàn thành" : ws.workspaceStatus === "IN_REVIEW" ? "Đang nghiệm thu" : "Đang làm"}</span>
+                <button className="btn btn-sm" onClick={() => void copyHandoff(ws.job.id)}>Sao chép tóm tắt bàn giao</button>
               </div>
             </div>
-            <div className="muted">Path: <code>{ws.localPath}</code> | Tiến độ: <b>{pct}%</b> ({done}/{milestones.length})</div>
+            <div className="muted">Thư mục: <code>{ws.localPath}</code> | Tiến độ: <b>{pct}%</b> ({done}/{milestones.length})</div>
             <div className="progress-bar"><div className="progress-fill" style={{ width: `${pct}%` }} /></div>
 
             <div className="row" style={{ margin: "10px 0" }}>
               <input
                 style={{ flex: 1 }}
-                placeholder="Ghi chú bàn giao (qua ContactGuardRegex)..."
+                placeholder="Ghi chú bàn giao (tự động lọc số điện thoại/email)..."
                 value={notes[ws.job.id] ?? ws.deliveryNotes ?? ""}
                 onChange={(e) => setNotes((p) => ({ ...p, [ws.job.id]: e.target.value }))}
               />
-              <button className="btn btn-sm" onClick={() => void updateWorkspace(ws.job.id, "IN_REVIEW")}>Chuyển IN_REVIEW</button>
-              <button className="btn btn-sm btn-primary" onClick={() => void updateWorkspace(ws.job.id, "COMPLETED")}>Hoàn tất COMPLETED</button>
+              <button className="btn btn-sm" onClick={() => void updateWorkspace(ws.job.id, "IN_REVIEW")}>Chuyển nghiệm thu</button>
+              <button className="btn btn-sm btn-primary" onClick={() => void updateWorkspace(ws.job.id, "COMPLETED")}>Hoàn tất dự án</button>
             </div>
 
             <table className="table">
-              <thead><tr><th>Milestone</th><th>Status</th><th>Action</th></tr></thead>
+              <thead><tr><th>Mốc công việc</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
               <tbody>
                 {milestones.map((m) => (
                   <tr key={m.id}>
                     <td>{m.title}</td>
-                    <td><span className={`badge ${m.status === "DONE" ? "badge-ok" : "badge-info"}`}>{m.status}</span></td>
+                    <td><span className={`badge ${m.status === "DONE" ? "badge-ok" : "badge-info"}`}>{m.status === "DONE" ? "Hoàn thành" : "Chưa xong"}</span></td>
                     <td>
                       {m.status !== "DONE" && (
-                        <button className="btn btn-sm btn-primary" onClick={() => void tickDone(m.id)}>Tick DONE</button>
+                        <button className="btn btn-sm btn-primary" onClick={() => void tickDone(m.id)}>Đánh dấu xong</button>
                       )}
                     </td>
                   </tr>
@@ -138,16 +138,16 @@ export function DeliveryPage() {
 
             <div className="row" style={{ marginTop: 10 }}>
               <input
-                placeholder="Thêm milestone mới..."
+                placeholder="Thêm mốc công việc mới..."
                 value={newTitle[ws.job.id] || ""}
                 onChange={(e) => setNewTitle((p) => ({ ...p, [ws.job.id]: e.target.value }))}
               />
-              <button className="btn btn-sm" onClick={() => void addMilestone(ws.job.id)}>+ Thêm Milestone</button>
+              <button className="btn btn-sm" onClick={() => void addMilestone(ws.job.id)}>+ Thêm mốc</button>
             </div>
           </div>
         );
       })}
-      {items.length === 0 && <div className="card muted">Chưa có Delivery Workspace nào. Vào Jobs Triage để khởi tạo.</div>}
+      {items.length === 0 && <div className="card muted">Chưa có dự án bàn giao nào. Vào mục Duyệt công việc để khởi tạo.</div>}
     </div>
   );
 }

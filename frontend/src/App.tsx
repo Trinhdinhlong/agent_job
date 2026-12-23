@@ -11,13 +11,13 @@ import { DeliveryPage } from "./pages/DeliveryPage";
 type Tab = "chat" | "jobs" | "collectors" | "goals" | "policy" | "audit" | "delivery";
 
 const NAV_ITEMS: { id: Tab; label: string }[] = [
-  { id: "chat", label: "Agent Chat" },
-  { id: "jobs", label: "Jobs Triage" },
-  { id: "collectors", label: "Collectors & KPI" },
-  { id: "goals", label: "Goal Planner" },
-  { id: "policy", label: "Policy & YAML Diff" },
-  { id: "audit", label: "Audit & Ops" },
-  { id: "delivery", label: "Delivery Workspaces" }
+  { id: "chat", label: "Trò chuyện Trợ lý" },
+  { id: "jobs", label: "Duyệt công việc" },
+  { id: "collectors", label: "Bộ quét & Chỉ số" },
+  { id: "goals", label: "Mục tiêu tìm việc" },
+  { id: "policy", label: "Hồ sơ kỹ năng & Cấu hình" },
+  { id: "audit", label: "Nhật ký & Vận hành" },
+  { id: "delivery", label: "Bàn giao dự án" }
 ];
 
 function defaultApiBaseUrl(): string {
@@ -92,8 +92,8 @@ export default function App() {
       <div className="login-shell">
         <form className="login-card" onSubmit={handleLogin}>
           <div>
-            <h1 className="login-title">Co-pilot Control Plane</h1>
-            <p className="login-sub">Đăng nhập quản trị</p>
+            <h1 className="login-title">Trợ lý Freelance</h1>
+            <p className="login-sub">Đăng nhập bảng điều khiển</p>
           </div>
 
           {loginErr && <div className="alert alert-err" style={{ marginBottom: 0 }}>{loginErr}</div>}
@@ -124,12 +124,12 @@ export default function App() {
             </>
           ) : (
             <div className="field-group">
-              <label className="field-label">Admin API Key</label>
+              <label className="field-label">Khóa API quản trị</label>
               <input
                 type="password"
                 value={apiKey}
                 onChange={(e) => setApiKey(e.target.value)}
-                placeholder="Nhập API Key"
+                placeholder="Nhập khóa API"
                 required
               />
             </div>
@@ -144,13 +144,13 @@ export default function App() {
             className="muted-toggle"
             onClick={() => setShowAdvanced((v) => !v)}
           >
-            {showAdvanced ? "Ẩn tùy chọn kết nối" : "Tùy chọn kết nối (Server / API Key / Role)"}
+            {showAdvanced ? "Ẩn tùy chọn kết nối" : "Tùy chọn kết nối (Máy chủ / Khóa API / Quyền)"}
           </button>
 
           {showAdvanced && (
             <div className="advanced-box">
               <div className="field-group">
-                <label className="field-label">Backend URL</label>
+                <label className="field-label">Địa chỉ máy chủ (Backend URL)</label>
                 <input
                   value={apiBaseUrl}
                   onChange={(e) => setApiBaseUrl(e.target.value)}
@@ -162,22 +162,22 @@ export default function App() {
                 <label className="field-label">Kiểu đăng nhập</label>
                 <select value={mode} onChange={(e) => setMode(e.target.value as "basic" | "apikey")}>
                   <option value="basic">Tài khoản &amp; Mật khẩu</option>
-                  <option value="apikey">API Key</option>
+                  <option value="apikey">Khóa API</option>
                 </select>
               </div>
 
               <div className="row">
                 <div className="field-group" style={{ flex: 1 }}>
-                  <label className="field-label">Role</label>
+                  <label className="field-label">Quyền hạn</label>
                   <select value={role} onChange={(e) => setRole(e.target.value as AuthConfig["role"])}>
-                    <option value="OWNER">OWNER</option>
-                    <option value="ADMIN">ADMIN</option>
-                    <option value="OPERATOR">OPERATOR</option>
-                    <option value="VIEWER">VIEWER</option>
+                    <option value="OWNER">Chủ sở hữu (OWNER)</option>
+                    <option value="ADMIN">Quản trị (ADMIN)</option>
+                    <option value="OPERATOR">Vận hành (OPERATOR)</option>
+                    <option value="VIEWER">Chỉ xem (VIEWER)</option>
                   </select>
                 </div>
                 <div className="field-group" style={{ width: 96 }}>
-                  <label className="field-label">Tenant</label>
+                  <label className="field-label">Mã Tenant</label>
                   <input value={tenantId} onChange={(e) => setTenantId(e.target.value)} placeholder="1" />
                 </div>
               </div>
@@ -191,8 +191,8 @@ export default function App() {
   return (
     <div className="layout">
       <aside className="sidebar">
-        <div className="brand-title">Co-pilot Agent</div>
-        <div className="brand-sub">Control Plane</div>
+        <div className="brand-title">Trợ lý Freelance</div>
+        <div className="brand-sub">Bảng điều khiển</div>
 
         {NAV_ITEMS.map((item) => (
           <button
@@ -206,7 +206,7 @@ export default function App() {
 
         <div style={{ marginTop: "auto", paddingTop: 14, borderTop: "1px solid var(--border)" }}>
           <div className="muted" style={{ marginBottom: 8, padding: "0 4px" }}>
-            Tenant #{auth.tenantId} / {auth.role}
+            Không gian #{auth.tenantId} · {auth.role}
           </div>
           <button className="btn btn-sm" style={{ width: "100%" }} onClick={handleLogout}>
             Đăng xuất

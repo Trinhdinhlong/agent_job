@@ -73,7 +73,7 @@ export function PolicyStudioPage() {
       await apiFetch("/api/admin/policy/drafts/week2", { method: "POST", body: JSON.stringify(body) });
       setSummary("");
       setKwAdd("");
-      setMsg({ type: "ok", text: "Đã tạo bản DRAFT mới (chưa ACTIVE)" });
+      setMsg({ type: "ok", text: "Đã tạo bản nháp cấu hình mới (chưa kích hoạt)." });
       await load();
     } catch (err: unknown) {
       setMsg({ type: "err", text: err instanceof Error ? err.message : String(err) });
@@ -81,13 +81,13 @@ export function PolicyStudioPage() {
   };
 
   const approveActivate = async (v: ConfigVersion) => {
-    if (!confirm(`Approve & Activate DRAFT v${v.versionNumber}? (Sẽ chạy Golden Set Eval bắt buộc)`)) return;
+    if (!confirm(`Duyệt & kích hoạt phiên bản v${v.versionNumber}? (Hệ thống sẽ chạy kiểm thử an toàn bắt buộc)`)) return;
     try {
       const res = await apiFetch<{ version_number: number; evalGuardrailPassRate: number }>(
         `/api/admin/policy/versions/${v.id}/approve-activate`,
         { method: "POST" }
       );
-      setMsg({ type: "ok", text: `Đã kích hoạt v${res.version_number} (Guardrail Eval ${res.evalGuardrailPassRate}%)` });
+      setMsg({ type: "ok", text: `Đã kích hoạt v${res.version_number} (An toàn đạt ${res.evalGuardrailPassRate}%).` });
       await load();
     } catch (err: unknown) {
       setMsg({ type: "err", text: err instanceof Error ? err.message : String(err) });
@@ -95,13 +95,13 @@ export function PolicyStudioPage() {
   };
 
   const rollback = async (v: ConfigVersion) => {
-    if (!confirm(`Rollback về v${v.versionNumber}?`)) return;
+    if (!confirm(`Khôi phục về phiên bản v${v.versionNumber}?`)) return;
     try {
       const res = await apiFetch<ConfigVersion>(`/api/admin/policy/rollback/${v.id}`, {
         method: "POST",
-        body: JSON.stringify({ reason: `React UI rollback to v${v.versionNumber}` })
+        body: JSON.stringify({ reason: `Khôi phục về v${v.versionNumber} từ giao diện Web` })
       });
-      setMsg({ type: "ok", text: `Rollback thành công -> ACTIVE v${res.versionNumber}` });
+      setMsg({ type: "ok", text: `Khôi phục thành công -> đang dùng v${res.versionNumber}.` });
       await load();
     } catch (err: unknown) {
       setMsg({ type: "err", text: err instanceof Error ? err.message : String(err) });
@@ -111,7 +111,7 @@ export function PolicyStudioPage() {
   const runEval = async () => {
     try {
       const res = await apiFetch<{ id: number; guardrailPassRate: number; decisionAccuracy: number }>("/api/admin/eval-run", { method: "POST" });
-      setMsg({ type: "ok", text: `Eval #${res.id}: guardrail=${res.guardrailPassRate}%, accuracy=${res.decisionAccuracy}%` });
+      setMsg({ type: "ok", text: `Kiểm thử #${res.id}: An toàn=${res.guardrailPassRate}%, Độ chính xác=${res.decisionAccuracy}%` });
     } catch (err: unknown) {
       setMsg({ type: "err", text: err instanceof Error ? err.message : String(err) });
     }
@@ -124,42 +124,42 @@ export function PolicyStudioPage() {
   return (
     <div>
       <div className="between" style={{ marginBottom: 16 }}>
-        <h1 style={{ margin: 0 }}>Policy &amp; YAML Diff</h1>
-        <button className="btn btn-primary" onClick={() => void runEval()}>Run Golden Eval</button>
+        <h1 style={{ margin: 0 }}>Hồ sơ kỹ năng &amp; Cấu hình</h1>
+        <button className="btn btn-primary" onClick={() => void runEval()}>Chạy kiểm thử bộ mẫu</button>
       </div>
       {msg && <div className={`alert ${msg.type === "ok" ? "alert-ok" : "alert-err"}`}>{msg.text}</div>}
 
       <form className="card row" onSubmit={createDraft}>
-        <input value={kwAdd} onChange={(e) => setKwAdd(e.target.value)} placeholder="Blacklist thêm (vd: wordpress,wix)" />
-        <input type="number" value={minBudget} onChange={(e) => setMinBudget(e.target.value)} placeholder="min_budget_vnd" style={{ width: 140 }} />
-        <input type="number" value={notifyTh} onChange={(e) => setNotifyTh(e.target.value)} placeholder="notify (0-100)" style={{ width: 120 }} />
-        <input type="number" value={draftTh} onChange={(e) => setDraftTh(e.target.value)} placeholder="draft (0-100)" style={{ width: 120 }} />
-        <input value={summary} onChange={(e) => setSummary(e.target.value)} placeholder="Change summary" required style={{ flex: 1 }} />
-        <button type="submit" className="btn btn-primary">Tạo DRAFT</button>
+        <input value={kwAdd} onChange={(e) => setKwAdd(e.target.value)} placeholder="Từ khóa loại trừ (vd: wordpress,wix)" />
+        <input type="number" value={minBudget} onChange={(e) => setMinBudget(e.target.value)} placeholder="Ngân sách tối thiểu (VNĐ)" style={{ width: 170 }} />
+        <input type="number" value={notifyTh} onChange={(e) => setNotifyTh(e.target.value)} placeholder="Ngưỡng báo (0-100)" style={{ width: 145 }} />
+        <input type="number" value={draftTh} onChange={(e) => setDraftTh(e.target.value)} placeholder="Ngưỡng soạn (0-100)" style={{ width: 145 }} />
+        <input value={summary} onChange={(e) => setSummary(e.target.value)} placeholder="Tóm tắt thay đổi" required style={{ flex: 1 }} />
+        <button type="submit" className="btn btn-primary">Tạo bản nháp</button>
       </form>
 
       <div className="card">
-        <h3>Config Versions (Immutable History)</h3>
+        <h3>Lịch sử phiên bản cấu hình</h3>
         <table className="table">
           <thead>
-            <tr><th>Ver</th><th>Status</th><th>SHA-256</th><th>Summary</th><th>By</th><th>Action</th></tr>
+            <tr><th>Phiên bản</th><th>Trạng thái</th><th>Mã SHA-256</th><th>Tóm tắt</th><th>Người tạo</th><th>Thao tác</th></tr>
           </thead>
           <tbody>
             {versions.map((v) => (
               <tr key={v.id}>
                 <td>v{v.versionNumber}</td>
-                <td><span className={`badge ${v.status === "ACTIVE" ? "badge-ok" : "badge-info"}`}>{v.status}</span></td>
+                <td><span className={`badge ${v.status === "ACTIVE" ? "badge-ok" : "badge-info"}`}>{v.status === "ACTIVE" ? "Đang dùng" : v.status === "DRAFT" ? "Bản nháp" : v.status}</span></td>
                 <td><code>{v.contentSha256?.slice(0, 12)}...</code></td>
                 <td>{v.changeSummary}</td>
                 <td><code>{v.createdBy}</code></td>
                 <td>
                   {v.status === "DRAFT" && (
-                    <button className="btn btn-sm btn-primary" onClick={() => void approveActivate(v)}>Approve &amp; Activate</button>
+                    <button className="btn btn-sm btn-primary" onClick={() => void approveActivate(v)}>Duyệt &amp; Kích hoạt</button>
                   )}
                   {(v.status === "SUPERSEDED" || v.status === "ROLLED_BACK") && (
-                    <button className="btn btn-sm" onClick={() => void rollback(v)}>Rollback</button>
+                    <button className="btn btn-sm" onClick={() => void rollback(v)}>Khôi phục</button>
                   )}
-                  {v.status === "ACTIVE" && <span className="muted">Current ACTIVE</span>}
+                  {v.status === "ACTIVE" && <span className="muted">Đang hoạt động</span>}
                 </td>
               </tr>
             ))}
@@ -170,7 +170,7 @@ export function PolicyStudioPage() {
       {versions.length > 0 && (
         <div className="card">
           <div className="between">
-            <h3>YAML Diff</h3>
+            <h3>So sánh thay đổi cấu hình (YAML)</h3>
             <div className="row">
               <select value={fromId} onChange={(e) => setFromId(e.target.value)}>
                 {versions.map((v) => <option key={v.id} value={v.id}>v{v.versionNumber} ({v.status})</option>)}

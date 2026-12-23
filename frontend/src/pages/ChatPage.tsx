@@ -94,16 +94,16 @@ export function ChatPage() {
   return (
     <div>
       <div className="between" style={{ marginBottom: 14 }}>
-        <h1 style={{ margin: 0 }}>Agent Chat</h1>
+        <h1 style={{ margin: 0 }}>Trò chuyện với Trợ lý</h1>
         <div className="row">
           <span className={`badge ${tgStatus?.connected ? "badge-ok" : "badge-warn"}`}>
-            Telegram: {tgStatus?.connected ? `Đã kết nối (${tgStatus.maskedChatId || `${tgStatus.linkedChatsCount} chat`})` : "Chưa kết nối"}
+            Telegram: {tgStatus?.connected ? `Đã kết nối (${tgStatus.maskedChatId || `${tgStatus.linkedChatsCount} tài khoản`})` : "Chưa kết nối"}
           </span>
           <button className="btn btn-sm" onClick={() => setShowTgGuide((v) => !v)}>
-            {showTgGuide ? "Ẩn hướng dẫn Telegram" : "Cấu hình Telegram"}
+            {showTgGuide ? "Ẩn hướng dẫn Telegram" : "Kết nối Telegram"}
           </button>
           <button className="btn btn-sm" onClick={() => void generateOtp()}>
-            Tạo mã /link OTP
+            Tạo mã liên kết OTP
           </button>
         </div>
       </div>
@@ -112,20 +112,20 @@ export function ChatPage() {
 
       {showTgGuide && (
         <div className="card">
-          <h3>Kết nối Telegram để Agent nhắn tin cho bạn</h3>
+          <h3>Hướng dẫn kết nối Telegram</h3>
           <div className="muted" style={{ lineHeight: 1.7 }}>
-            Telegram không cho phép bot nhắn qua username hoặc số điện thoại. Để Agent nhắn tin cho bạn:<br />
-            1. Mở Telegram, nhắn <code>@BotFather</code> → gõ <code>/newbot</code> để tạo bot riêng và lấy <code>TELEGRAM_BOT_TOKEN</code>.<br />
-            2. Điền vào <code>.env</code> (local) hoặc biến môi trường Render: <code>TELEGRAM_ENABLED=true</code>, <code>TELEGRAM_MODE=polling</code>, <code>TELEGRAM_BOT_TOKEN=&lt;token&gt;</code>.<br />
-            3. Mở bot bạn vừa tạo trên Telegram, bấm <b>Start</b>, rồi gửi lệnh liên kết OTP bên dưới (hoặc điền <code>TELEGRAM_CHAT_ID</code> lấy từ <code>@userinfobot</code>).
+            Telegram không cho phép bot tự nhắn theo tên người dùng hay số điện thoại. Để Trợ lý nhắn tin cho bạn:<br />
+            1. Mở Telegram, tìm <code>@BotFather</code> → gõ <code>/newbot</code> để tạo bot riêng và sao chép <code>TELEGRAM_BOT_TOKEN</code>.<br />
+            2. Điền vào file <code>.env</code> (chạy máy cá nhân) hoặc biến môi trường Render: <code>TELEGRAM_ENABLED=true</code>, <code>TELEGRAM_MODE=polling</code>, <code>TELEGRAM_BOT_TOKEN=&lt;mã_token&gt;</code>.<br />
+            3. Mở bot bạn vừa tạo trên Telegram, bấm <b>Bắt đầu (Start)</b> rồi gửi lệnh OTP bên dưới.
           </div>
           {otp && (
             <div className="row" style={{ marginTop: 10 }}>
               <code className="pre" style={{ margin: 0, padding: "6px 10px" }}>{otp.command}</code>
               <button className="btn btn-sm" onClick={() => void navigator.clipboard.writeText(otp.command)}>
-                Copy lệnh
+                Sao chép lệnh
               </button>
-              <span className="muted">Hết hạn: {new Date(otp.expiresAt).toLocaleTimeString("vi-VN")}</span>
+              <span className="muted">Hết hạn lúc: {new Date(otp.expiresAt).toLocaleTimeString("vi-VN")}</span>
             </div>
           )}
         </div>
@@ -135,14 +135,14 @@ export function ChatPage() {
         <div className="chat-messages">
           {messages.length === 0 && (
             <div className="muted" style={{ padding: "24px 0", textAlign: "center" }}>
-              Chưa có hội thoại nào. Thử bấm <b>/help</b> hoặc dán tin nhắn khách hàng bên dưới để trao đổi trực tiếp với Agent.
+              Chưa có hội thoại nào. Bấm <b>Trợ giúp</b> hoặc dán tin nhắn khách hàng bên dưới để trao đổi trực tiếp với Trợ lý.
             </div>
           )}
           {messages.map((m) => (
             <div key={m.id} className={`chat-bubble ${m.sender === "USER" ? "chat-user" : "chat-agent"}`}>
               <div className="between" style={{ marginBottom: 4 }}>
                 <span className="chat-meta">
-                  {m.sender === "USER" ? "Bạn" : "Agent"} · {m.channel}
+                  {m.sender === "USER" ? "Bạn" : "Trợ lý"} · {m.channel === "WEB" ? "Web" : "Telegram"}
                 </span>
                 <div className="row" style={{ gap: 6 }}>
                   <span className="chat-meta">{new Date(m.createdAt).toLocaleTimeString("vi-VN")}</span>
@@ -152,7 +152,7 @@ export function ChatPage() {
                       style={{ padding: "1px 6px", fontSize: 11 }}
                       onClick={() => void navigator.clipboard.writeText(m.content)}
                     >
-                      Copy
+                      Sao chép
                     </button>
                   )}
                 </div>
@@ -164,11 +164,11 @@ export function ChatPage() {
         </div>
 
         <div className="chat-quick row">
-          <button className="btn btn-sm" disabled={sending} onClick={() => void sendText("/kpi")}>/kpi</button>
-          <button className="btn btn-sm" disabled={sending} onClick={() => void sendText("/list")}>/list</button>
-          <button className="btn btn-sm" disabled={sending} onClick={() => void sendText("/scan")}>/scan</button>
-          <button className="btn btn-sm" disabled={sending} onClick={() => void sendText("/help")}>/help</button>
-          <button className="btn btn-sm" onClick={() => void load()}>Làm mới</button>
+          <button className="btn btn-sm" disabled={sending} onClick={() => void sendText("/kpi")}>Xem chỉ số (/kpi)</button>
+          <button className="btn btn-sm" disabled={sending} onClick={() => void sendText("/list")}>Việc điểm cao (/list)</button>
+          <button className="btn btn-sm" disabled={sending} onClick={() => void sendText("/scan")}>Quét việc mới (/scan)</button>
+          <button className="btn btn-sm" disabled={sending} onClick={() => void sendText("/help")}>Trợ giúp (/help)</button>
+          <button className="btn btn-sm" onClick={() => void load()}>Tải lại</button>
         </div>
 
         <form className="chat-input-row" onSubmit={handleSubmit}>
@@ -176,7 +176,7 @@ export function ChatPage() {
             style={{ flex: 1 }}
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            placeholder="Nhập lệnh (/kpi, /goal ..., /reply <tin khách>) hoặc dán tin khách để Agent soạn nháp..."
+            placeholder="Nhập lệnh (/kpi, /goal ..., /reply <tin khách>) hoặc dán tin nhắn khách hàng để soạn trả lời..."
             disabled={sending}
           />
           <button type="submit" className="btn btn-primary" disabled={sending || !input.trim()}>

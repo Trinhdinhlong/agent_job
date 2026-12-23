@@ -23,6 +23,20 @@ interface PageResp<T> {
   totalElements: number;
 }
 
+const STATUS_VI: Record<string, string> = {
+  NEW: "Mới",
+  FILTERED_OUT: "Đã lọc bỏ",
+  SCORED: "Đã chấm điểm",
+  NOTIFIED: "Đã thông báo",
+  APPLIED: "Đã gửi chào giá",
+  CHATTING: "Đang trao đổi",
+  IN_PROGRESS: "Đang thực hiện",
+  DELIVERED: "Đã bàn giao",
+  REJECTED: "Bỏ qua",
+  DONE: "Hoàn thành",
+  CANCELLED: "Đã hủy"
+};
+
 export function JobsPage() {
   const [jobs, setJobs] = useState<Job[]>([]);
   const [source, setSource] = useState("");
@@ -57,7 +71,7 @@ export function JobsPage() {
         method: "PATCH",
         body: JSON.stringify({ status: newStatus, feedback: feedback ?? null })
       });
-      setMsg({ type: "ok", text: `Job #${id} -> ${newStatus}` });
+      setMsg({ type: "ok", text: `Đã cập nhật công việc #${id} -> ${STATUS_VI[newStatus] || newStatus}` });
       await load();
     } catch (e: unknown) {
       setMsg({ type: "err", text: e instanceof Error ? e.message : String(e) });
@@ -70,7 +84,7 @@ export function JobsPage() {
         method: "POST",
         body: JSON.stringify({ rating })
       });
-      setMsg({ type: "ok", text: `Job #${id} rated ${rating}` });
+      setMsg({ type: "ok", text: `Đã gắn nhãn chất lượng cho công việc #${id}` });
       await load();
     } catch (e: unknown) {
       setMsg({ type: "err", text: e instanceof Error ? e.message : String(e) });
@@ -87,8 +101,8 @@ export function JobsPage() {
       setMsg({
         type: res.guardrailPassed ? "ok" : "err",
         text: res.guardrailPassed
-          ? `Đã lưu EDITED_PROPOSAL cho job #${selected.id}`
-          : `Cảnh báo ContactGuardRegex: ${res.guardrailViolations.join(", ")}`
+          ? `Đã lưu bản chào giá đã sửa cho công việc #${selected.id}`
+          : `Cảnh báo bộ lọc liên hệ: ${res.guardrailViolations.join(", ")}`
       });
     } catch (e: unknown) {
       setMsg({ type: "err", text: e instanceof Error ? e.message : String(e) });
@@ -98,7 +112,7 @@ export function JobsPage() {
   const startDelivery = async (id: number) => {
     try {
       await apiFetch(`/api/admin/jobs/${id}/start-delivery`, { method: "POST" });
-      setMsg({ type: "ok", text: `Đã khởi tạo Delivery Workspace cho Job #${id}` });
+      setMsg({ type: "ok", text: `Đã tạo không gian bàn giao cho công việc #${id}` });
       await load();
     } catch (e: unknown) {
       setMsg({ type: "err", text: e instanceof Error ? e.message : String(e) });
@@ -107,31 +121,31 @@ export function JobsPage() {
 
   return (
     <div>
-      <h1>Jobs Triage</h1>
+      <h1>Duyệt công việc</h1>
       {msg && <div className={`alert ${msg.type === "ok" ? "alert-ok" : "alert-err"}`}>{msg.text}</div>}
 
       <div className="card row">
         <select value={source} onChange={(e) => setSource(e.target.value)}>
-          <option value="">Tất cả nguồn</option>
-          <option value="VLANCE">VLANCE</option>
-          <option value="FREELANCER">FREELANCER</option>
+          <option value="">Tất cả sàn</option>
+          <option value="VLANCE">vLance</option>
+          <option value="FREELANCER">Freelancer.com</option>
         </select>
         <select value={status} onChange={(e) => setStatus(e.target.value)}>
           <option value="">Tất cả trạng thái</option>
-          <option value="NOTIFIED">NOTIFIED</option>
-          <option value="SCORED">SCORED</option>
-          <option value="APPLIED">APPLIED</option>
-          <option value="IN_PROGRESS">IN_PROGRESS</option>
-          <option value="DELIVERED">DELIVERED</option>
-          <option value="REJECTED">REJECTED</option>
-          <option value="FILTERED_OUT">FILTERED_OUT</option>
+          <option value="NOTIFIED">Đã thông báo</option>
+          <option value="SCORED">Đã chấm điểm</option>
+          <option value="APPLIED">Đã gửi chào giá</option>
+          <option value="IN_PROGRESS">Đang thực hiện</option>
+          <option value="DELIVERED">Đã bàn giao</option>
+          <option value="REJECTED">Bỏ qua</option>
+          <option value="FILTERED_OUT">Đã lọc bỏ</option>
         </select>
-        <input type="number" placeholder="Điểm tối thiểu" value={minScore} onChange={(e) => setMinScore(e.target.value)} style={{ width: 130 }} />
+        <input type="number" placeholder="Điểm tối thiểu" value={minScore} onChange={(e) => setMinScore(e.target.value)} style={{ width: 135 }} />
         <select value={precisionRating} onChange={(e) => setPrecisionRating(e.target.value)}>
-          <option value="">Rating: Tất cả</option>
-          <option value="WORTH_BID">WORTH_BID</option>
-          <option value="NOISE">NOISE</option>
-          <option value="TOO_LATE">TOO_LATE</option>
+          <option value="">Đánh giá: Tất cả</option>
+          <option value="WORTH_BID">Đáng chào giá</option>
+          <option value="NOISE">Không phù hợp (Nhiễu)</option>
+          <option value="TOO_LATE">Quá muộn</option>
         </select>
         <button className="btn btn-primary" onClick={() => void load()}>Lọc</button>
       </div>
@@ -140,20 +154,20 @@ export function JobsPage() {
         <table className="table">
           <thead>
             <tr>
-              <th>ID</th>
-              <th>Nguồn</th>
+              <th>Mã</th>
+              <th>Sàn</th>
               <th>Tiêu đề &amp; Ngân sách</th>
               <th>Điểm</th>
-              <th>Guard</th>
+              <th>An toàn</th>
               <th>Trạng thái</th>
-              <th>Duyệt tay</th>
+              <th>Thao tác duyệt tay</th>
             </tr>
           </thead>
           <tbody>
             {jobs.map((j) => (
               <tr key={j.id}>
                 <td className="muted">#{j.id}</td>
-                <td><span className="badge badge-info">{j.source}</span></td>
+                <td><span className="badge badge-info">{j.source === "VLANCE" ? "vLance" : "Freelancer"}</span></td>
                 <td>
                   <div style={{ fontWeight: 500 }}>{j.title}</div>
                   <div className="muted">
@@ -166,17 +180,17 @@ export function JobsPage() {
                 <td>{j.totalScore ?? "-"}/100</td>
                 <td>
                   <span className={`badge ${j.guardrailPassed ? "badge-ok" : "badge-err"}`}>
-                    {j.guardrailPassed ? "PASS" : "BLOCK"}
+                    {j.guardrailPassed ? "Đạt" : "Cảnh báo"}
                   </span>
                 </td>
                 <td>
-                  <div>{j.status}</div>
+                  <div>{STATUS_VI[j.status] || j.status}</div>
                   <div className="muted">{j.reviewTag || "-"} {j.userFeedback ? `(${j.userFeedback})` : ""}</div>
                 </td>
                 <td>
                   <div className="row">
                     <button className="btn btn-sm" onClick={() => { setSelected(j); setEditedDraft(j.proposalDraft || ""); }}>
-                      Draft
+                      Xem nháp
                     </button>
                     <button className="btn btn-sm btn-primary" onClick={() => void updateStatus(j.id, "APPLIED")}>
                       Đã gửi tay
@@ -185,14 +199,14 @@ export function JobsPage() {
                       Giá thấp
                     </button>
                     <button className="btn btn-sm" onClick={() => void updateStatus(j.id, "REJECTED", "WRONG_TECH")}>
-                      Sai tech
+                      Sai công nghệ
                     </button>
                   </div>
                 </td>
               </tr>
             ))}
             {jobs.length === 0 && (
-              <tr><td colSpan={7} className="muted">Không có job nào khớp bộ lọc.</td></tr>
+              <tr><td colSpan={7} className="muted">Chưa có công việc nào khớp bộ lọc.</td></tr>
             )}
           </tbody>
         </table>
@@ -201,24 +215,24 @@ export function JobsPage() {
       {selected && (
         <div className="card">
           <div className="between">
-            <h3>Chi tiết Job #{selected.id}: {selected.title}</h3>
+            <h3>Chi tiết công việc #{selected.id}: {selected.title}</h3>
             <button className="btn btn-sm" onClick={() => setSelected(null)}>Đóng</button>
           </div>
           <p className="muted">{selected.description}</p>
           <div className="row" style={{ marginBottom: 10 }}>
             <button className="btn btn-sm" onClick={() => void navigator.clipboard.writeText(selected.proposalDraft || "")}>
-              Copy Draft
+              Sao chép bản nháp
             </button>
             <button className="btn btn-sm btn-primary" onClick={() => void startDelivery(selected.id)}>
-              Khởi tạo Delivery Workspace
+              Bắt đầu bàn giao dự án
             </button>
-            <button className="btn btn-sm" onClick={() => void ratePrecision(selected.id, "WORTH_BID")}>WORTH_BID</button>
-            <button className="btn btn-sm" onClick={() => void ratePrecision(selected.id, "NOISE")}>NOISE</button>
-            <button className="btn btn-sm" onClick={() => void ratePrecision(selected.id, "TOO_LATE")}>TOO_LATE</button>
+            <button className="btn btn-sm" onClick={() => void ratePrecision(selected.id, "WORTH_BID")}>Đáng chào giá</button>
+            <button className="btn btn-sm" onClick={() => void ratePrecision(selected.id, "NOISE")}>Nhiễu</button>
+            <button className="btn btn-sm" onClick={() => void ratePrecision(selected.id, "TOO_LATE")}>Quá muộn</button>
           </div>
-          <textarea rows={6} value={editedDraft} onChange={(e) => setEditedDraft(e.target.value)} placeholder="Sửa bản chào giá gửi thật để lưu EDITED_PROPOSAL..." />
+          <textarea rows={6} value={editedDraft} onChange={(e) => setEditedDraft(e.target.value)} placeholder="Chỉnh sửa bản chào giá thực tế đã gửi để Trợ lý học văn phong..." />
           <div style={{ marginTop: 8 }}>
-            <button className="btn btn-primary btn-sm" onClick={() => void saveEditedDraft()}>Lưu Edited Draft</button>
+            <button className="btn btn-primary btn-sm" onClick={() => void saveEditedDraft()}>Lưu bản chào giá đã sửa</button>
           </div>
         </div>
       )}
