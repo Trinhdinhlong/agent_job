@@ -1,0 +1,59 @@
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: vlance-copilot-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-vlance_copilot}
+      MYSQL_USER: ${MYSQL_USER:-vlance}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-vlance123}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root123}
+      TZ: Asia/Ho_Chi_Minh
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-p${MYSQL_ROOT_PASSWORD:-root123}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: vlance-copilot-app
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+    ports:
+      - "${SERVER_PORT:-8080}:8080"
+    environment:
+      SPRING_PROFILES_ACTIVE: mysql
+      DB_URL: jdbc:mysql://mysql:3306/${MYSQL_DATABASE:-vlance_copilot}?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Ho_Chi_Minh&characterEncoding=UTF-8
+      DB_USERNAME: ${MYSQL_USER:-vlance}
+      DB_PASSWORD: ${MYSQL_PASSWORD:-vlance123}
+      COPILOT_SCHEDULER_ENABLED: ${COPILOT_SCHEDULER_ENABLED:-true}
+      COPILOT_SCAN_INTERVAL_MS: ${COPILOT_SCAN_INTERVAL_MS:-1200000}
+      VLANCE_ENABLED: ${VLANCE_ENABLED:-true}
+      FREELANCER_ENABLED: ${FREELANCER_ENABLED:-true}
+      COLLECTOR_PLAYWRIGHT_FALLBACK: ${COLLECTOR_PLAYWRIGHT_FALLBACK:-false}
+      LLM_PROVIDER: ${LLM_PROVIDER:-mock}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_MODEL: ${LLM_MODEL:-gemini-2.5-flash}
+      LLM_BASE_URL: ${LLM_BASE_URL:-}
+      TELEGRAM_ENABLED: ${TELEGRAM_ENABLED:-false}
+      TELEGRAM_MODE: ${TELEGRAM_MODE:-polling}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
+      TELEGRAM_WEBHOOK_SECRET: ${TELEGRAM_WEBHOOK_SECRET:-}
+      ADMIN_AUTH_ENABLED: ${ADMIN_AUTH_ENABLED:-true}
+      ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-changeme}
+      ADMIN_API_KEY: ${ADMIN_API_KEY:-}
+      COLLECTOR_DRY_RUN: ${COLLECTOR_DRY_RUN:-false}
+
+volumes:
+  mysql_data:

@@ -1,0 +1,68 @@
+spring:
+  datasource:
+    url: ${DB_URL:jdbc:mysql://mysql:3306/vlance_copilot?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Ho_Chi_Minh&characterEncoding=UTF-8}
+    username: ${DB_USERNAME:vlance}
+    password: ${DB_PASSWORD}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+  h2:
+    console:
+      enabled: false
+  flyway:
+    enabled: true
+    baseline-on-migrate: true
+    locations: classpath:db/migration
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.MySQLDialect
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: never
+
+copilot:
+  scheduler-enabled: ${COPILOT_SCHEDULER_ENABLED:true}
+  scan-interval-ms: ${COPILOT_SCAN_INTERVAL_MS:1500000} # 25 minutes (20-30m safe cadence)
+  scan-jitter-min-ms: ${COPILOT_SCAN_JITTER_MIN_MS:1500}
+  scan-jitter-max-ms: ${COPILOT_SCAN_JITTER_MAX_MS:5000}
+  collector:
+    dry-run: ${COLLECTOR_DRY_RUN:false}
+    timeout-ms: ${COLLECTOR_TIMEOUT_MS:15000}
+    playwright-fallback-enabled: ${COLLECTOR_PLAYWRIGHT_FALLBACK:false}
+    vlance:
+      enabled: ${VLANCE_ENABLED:true}
+      min-delay-ms: ${VLANCE_MIN_DELAY_MS:1500}
+      max-delay-ms: ${VLANCE_MAX_DELAY_MS:5000}
+      max-pages: ${VLANCE_MAX_PAGES:2}
+      rate-limit-per-minute: ${VLANCE_RATE_LIMIT_PER_MIN:20}
+    freelancer:
+      enabled: ${FREELANCER_ENABLED:false} # Enable in Week 3 after vLance baseline is stable
+      min-delay-ms: ${FREELANCER_MIN_DELAY_MS:2000}
+      max-delay-ms: ${FREELANCER_MAX_DELAY_MS:5000}
+      max-pages: ${FREELANCER_MAX_PAGES:2}
+      rate-limit-per-minute: ${FREELANCER_RATE_LIMIT_PER_MIN:12}
+  llm:
+    provider: ${LLM_PROVIDER:gemini}
+    api-key: ${LLM_API_KEY:}
+    fast-model: ${LLM_FAST_MODEL:gemini-2.5-flash}
+    smart-model: ${LLM_SMART_MODEL:gemini-2.5-pro}
+    daily-budget-usd: ${LLM_DAILY_BUDGET_USD:0.5}
+    max-calls-per-day: ${LLM_MAX_CALLS_PER_DAY:150}
+  telegram:
+    enabled: ${TELEGRAM_ENABLED:true}
+    mode: ${TELEGRAM_MODE:polling}
+    bot-token: ${TELEGRAM_BOT_TOKEN:}
+    chat-id: ${TELEGRAM_CHAT_ID:}
+  admin:
+    auth-enabled: true
+    username: ${ADMIN_USERNAME:admin}
+    password: ${ADMIN_PASSWORD}
+    api-key: ${ADMIN_API_KEY:}

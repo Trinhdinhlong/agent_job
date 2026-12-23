@@ -1,0 +1,128 @@
+package com.copilot.vlance.bot;
+
+import com.copilot.vlance.config.CopilotProperties;
+import com.copilot.vlance.config.RetryExecutor;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.MediaType;
+import org.springframework.stereotype.Component;
+import org.springframework.web.client.RestClient;
+
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+@Component
+public class TelegramApiClient {
+
+    private static final Logger log = LoggerFactory.getLogger(TelegramApiClient.class);
+    private static final String TELEGRAM_API_BASE = "https://api.telegram.org/bot";
+
+    private final RestClient restClient;
+    private final ObjectMapper objectMapper;
+    private final CopilotProperties properties;
+    private final RetryExecutor retryExecutor;
+
+    public TelegramApiClient(RestClient restClient,
+                             ObjectMapper objectMapper,
+                             CopilotProperties properties,
+                             RetryExecutor retryExecutor) {
+        this.restClient = restClient;
+        this.objectMapper = objectMapper;
+        this.properties = properties;
+        this.retryExecutor = retryExecutor;
+    }
+
+    public boolean isReady() {
+        CopilotProperties.Telegram cfg = properties.getTelegram();
+        return cfg.isEnabled() && cfg.getBotToken() != null && !cfg.getBotToken().isBlank();
+    }
+
+    public Optional<Long> sendHtmlMessage(String chatId, String htmlText, List<List<Map<String, String>>> inlineKeyboard) {
+        if (!isReady() || chatId == null || chatId.isBlank()) {
+            log.debug("[Telegram] Skipping sendHtmlMessage because Telegram is disabled or chatId is missing.");
+            return Optional.empty();
+        }
+
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("chat_id", chatId);
+        payload.put("text", truncate(htmlText, 4000));
+        payload.put("parse_mode", "HTML");
+        payload.put("disable_web_page_preview", true);
+        if (inlineKeyboard != null && !inlineKeyboard.isEmpty()) {
+            payload.put("reply_markup", Map.of("inline_keyboard", inlineKeyboard));
+        }
+
+        try {
+            String response = retryExecutor.executeWithRetry("telegram.sendMessage", () ->
+                    restClient.post()
+                            .uri(apiUrl("sendMessage"))
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .body(payload)
+                            .retrieve()
+                            .body(String.class));
+            JsonNode root = objectMapper.readTree(response);
+            if (root.path("ok").asBoolean(false)) {
+                return Optional.of(root.path("result").path("message_id").asLong());
+            }
+            log.warn("[Telegram] sendMessage returned ok=false: {}", response);
+        } catch (Exception ex) {
+            log.error("[Telegram] sendMessage failed: {}", ex.getMessage());
+        }
+        return Optional.empty();
+    }
+
+    public void answerCallbackQuery(String callbackQueryId, String text) {
+        if (!isReady() || callbackQueryId == null || callbackQueryId.isBlank()) {
+            return;
+        }
+        Map<String, Object> payload = Map.of(
+                "callback_query_id", callbackQueryId,
+                "text", truncate(text == null ? "OK" : text, 180)
+        );
+        try {
+            restClient.post()
+                    .uri(apiUrl("answerCallbackQuery"))
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(payload)
+                    .retrieve()
+                    .toBodilessEntity();
+        } catch (Exception ex) {
+            log.warn("[Telegram] answerCallbackQuery failed: {}", ex.getMessage());
+        }
+    }
+
+    public JsonNode getUpdates(long offset, int timeoutSeconds) {
+        if (!isReady()) {
+            return objectMapper.createArrayNode();
+        }
+        String url = String.format("%s?offset=%d&timeout=%d", apiUrl("getUpdates"), offset, timeoutSeconds);
+        try {
+            String response = restClient.get()
+                    .uri(url)
+                    .retrieve()
+                    .body(String.class);
+            JsonNode root = objectMapper.readTree(response);
+            if (root.path("ok").asBoolean(false)) {
+                return root.path("result");
+            }
+        } catch (Exception ex) {
+            log.warn("[Telegram] getUpdates failed: {}", ex.getMessage());
+        }
+        return objectMapper.createArrayNode();
+    }
+
+    private String apiUrl(String method) {
+        return TELEGRAM_API_BASE + properties.getTelegram().getBotToken().trim() + "/" + method;
+    }
+
+    private String truncate(String text, int maxLen) {
+        if (text == null || text.length() <= maxLen) {
+            return text;
+        }
+        return text.substring(0, maxLen - 3) + "...";
+    }
+}

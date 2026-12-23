@@ -1,0 +1,54 @@
+# Render Blueprint (Free Tier 512MB RAM) — Deploy Spring Boot Backend directly from GitHub
+# Pair with:
+#   - Database: TiDB Cloud Serverless (Free 5GiB, MySQL 8 compatible, no credit card)
+#   - Frontend: Vercel (already deployed at https://vlance-copilot-frontend.vercel.app)
+services:
+  - type: web
+    name: vlance-copilot-api
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: free
+    healthCheckPath: /actuator/health
+    envVars:
+      - key: SPRING_PROFILES_ACTIVE
+        value: prod
+      - key: PORT
+        value: "8080"
+      - key: SERVER_PORT
+        value: "8080"
+      - key: JAVA_TOOL_OPTIONS
+        value: "-XX:+UseContainerSupport -XX:MaxRAMPercentage=55.0 -XX:+UseSerialGC -Xss256k"
+      - key: DB_URL
+        sync: false # jdbc:mysql://<tidb-host>:4000/vlance_copilot?sslMode=VERIFY_IDENTITY&enabledTLSProtocols=TLSv1.2,TLSv1.3&serverTimezone=Asia/Ho_Chi_Minh&characterEncoding=UTF-8
+      - key: DB_USERNAME
+        sync: false
+      - key: DB_PASSWORD
+        sync: false
+      - key: COLLECTOR_DRY_RUN
+        value: "true"
+      - key: VLANCE_ENABLED
+        value: "true"
+      - key: FREELANCER_ENABLED
+        value: "true"
+      - key: LLM_PROVIDER
+        value: gemini
+      - key: LLM_API_KEY
+        sync: false
+      - key: LLM_DAILY_BUDGET_USD
+        value: "0.5"
+      - key: TELEGRAM_ENABLED
+        value: "true"
+      - key: TELEGRAM_MODE
+        value: polling
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: TELEGRAM_CHAT_ID
+        sync: false
+      - key: ADMIN_USERNAME
+        value: admin
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: ADMIN_API_KEY
+        sync: false
+      - key: CORS_ALLOWED_ORIGINS
+        value: "https://vlance-copilot-frontend.vercel.app"

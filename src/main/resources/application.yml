@@ -1,0 +1,99 @@
+server:
+  port: ${PORT:${SERVER_PORT:8080}}
+
+spring:
+  application:
+    name: vlance-copilot
+  config:
+    import: optional:classpath:skill-profile.yaml
+  datasource:
+    url: ${DB_URL:jdbc:h2:mem:vlance_copilot;DB_CLOSE_DELAY=-1;MODE=MySQL}
+    username: ${DB_USERNAME:sa}
+    password: ${DB_PASSWORD:}
+    driver-class-name: ${DB_DRIVER:org.h2.Driver}
+  h2:
+    console:
+      enabled: ${H2_CONSOLE_ENABLED:true}
+      path: /h2-console
+  flyway:
+    enabled: ${FLYWAY_ENABLED:false}
+  jpa:
+    hibernate:
+      ddl-auto: ${JPA_DDL_AUTO:update}
+    open-in-view: false
+    properties:
+      hibernate:
+        format_sql: false
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+
+copilot:
+  scheduler-enabled: ${COPILOT_SCHEDULER_ENABLED:true}
+  scan-interval-ms: ${COPILOT_SCAN_INTERVAL_MS:1200000} # 20 minutes (15-30m range)
+  scan-jitter-min-ms: ${COPILOT_SCAN_JITTER_MIN_MS:1000}
+  scan-jitter-max-ms: ${COPILOT_SCAN_JITTER_MAX_MS:5000}
+  digest-cron: ${COPILOT_DIGEST_CRON:0 0 8 * * MON} # Every Monday 08:00 AM (Asia/Ho_Chi_Minh)
+  collector:
+    timeout-ms: ${COLLECTOR_TIMEOUT_MS:15000}
+    max-jobs-per-scan: ${COLLECTOR_MAX_JOBS_PER_SCAN:20}
+    fetch-detail-pages: ${COLLECTOR_FETCH_DETAIL_PAGES:true}
+    playwright-fallback-enabled: ${COLLECTOR_PLAYWRIGHT_FALLBACK:true}
+    dry-run: ${COLLECTOR_DRY_RUN:false}
+    vlance:
+      enabled: ${VLANCE_ENABLED:true}
+      base-url: https://www.vlance.vn
+      list-urls:
+        - https://www.vlance.vn/viec-lam-freelance
+      min-delay-ms: ${VLANCE_MIN_DELAY_MS:1500}
+      max-delay-ms: ${VLANCE_MAX_DELAY_MS:4000}
+      rate-limit-per-minute: ${VLANCE_RATE_LIMIT_PER_MIN:20}
+    freelancer:
+      enabled: ${FREELANCER_ENABLED:true}
+      base-url: https://www.vn.freelancer.com
+      list-urls:
+        - https://www.vn.freelancer.com/jobs/java/
+        - https://www.vn.freelancer.com/jobs/spring-boot/
+      min-delay-ms: ${FREELANCER_MIN_DELAY_MS:2000}
+      max-delay-ms: ${FREELANCER_MAX_DELAY_MS:5000}
+      rate-limit-per-minute: ${FREELANCER_RATE_LIMIT_PER_MIN:15}
+      card-selector: "div.JobSearchCard-item, div.project-item, article.JobSearchCard-item"
+      title-selector: "a.JobSearchCard-primary-heading-link, h2 a, a[href*=/projects/]"
+      description-selector: "p.JobSearchCard-primary-description, div.JobSearchCard-primary-description, p.description"
+      budget-selector: "div.JobSearchCard-secondary-price, span.JobSearchCard-primary-heading-price, span.budget"
+      skill-selector: "a.JobSearchCard-primary-tagsLink, a.skill-tag, span.tag"
+  llm:
+    provider: ${LLM_PROVIDER:mock}
+    api-key: ${LLM_API_KEY:}
+    model: ${LLM_MODEL:gemini-2.5-flash}
+    fast-model: ${LLM_FAST_MODEL:gemini-2.5-flash}
+    smart-model: ${LLM_SMART_MODEL:gemini-2.5-pro}
+    base-url: ${LLM_BASE_URL:}
+    timeout-ms: ${LLM_TIMEOUT_MS:45000}
+    temperature: ${LLM_TEMPERATURE:0.3}
+    daily-budget-usd: ${LLM_DAILY_BUDGET_USD:1.00}
+    max-calls-per-day: ${LLM_MAX_CALLS_PER_DAY:200}
+  telegram:
+    enabled: ${TELEGRAM_ENABLED:false}
+    mode: ${TELEGRAM_MODE:polling}
+    bot-token: ${TELEGRAM_BOT_TOKEN:}
+    chat-id: ${TELEGRAM_CHAT_ID:}
+    webhook-secret: ${TELEGRAM_WEBHOOK_SECRET:}
+    polling-interval-ms: ${TELEGRAM_POLLING_INTERVAL_MS:3000}
+  admin:
+    auth-enabled: ${ADMIN_AUTH_ENABLED:true}
+    username: ${ADMIN_USERNAME:admin}
+    password: ${ADMIN_PASSWORD:changeme}
+    api-key: ${ADMIN_API_KEY:}
+  workspace:
+    root-dir: ${COPILOT_WORKSPACE_ROOT_DIR:./workspaces}
+  billing:
+    webhook-secret: ${BILLING_WEBHOOK_SECRET:dev-billing-webhook-secret}
+  milestone-reminder-cron: ${COPILOT_MILESTONE_REMINDER_CRON:0 0 9 * * *}
+
+logging:
+  level:
+    com.copilot.vlance: INFO

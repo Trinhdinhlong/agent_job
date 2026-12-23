@@ -1,0 +1,25 @@
+# Build outputs
+target/
+frontend/dist/
+frontend/node_modules/
+*.class
+
+# IDE & OS
+.idea/
+*.iml
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Secrets & local runtime data
+.env
+.env.local
+.env.*.local
+*.log
+logs/
+data/
+workspaces/
+backups/
+*.h2.db
+*.mv.db
+*.trace.db

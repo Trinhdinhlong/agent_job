@@ -1,0 +1,31 @@
+skill-profile:
+  core-skills:
+    - Java
+    - Spring Boot
+    - Spring Data JPA
+    - JWT
+    - MySQL
+    - Docker
+    - REST API
+    - Railway/Vercel
+  adjacent-skills:
+    - Python/Node scripting
+    - crawling
+    - Telegram bot
+    - webhook
+    - Excel/CSV
+  blacklisted-keywords:
+    - logo
+    - figma
+    - ui/ux
+    - ios
+    - swift
+    - seo
+    - chạy ads
+    - viết content
+    - ctv bán hàng
+  min-budget-vnd: 1000000
+  usd-to-vnd-rate: 25500
+  score-threshold-notify: 55
+  score-threshold-draft: 75
+  allow-negotiable-budget: true
