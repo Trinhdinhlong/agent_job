@@ -11,8 +11,10 @@ import com.copilot.vlance.domain.MilestoneStatus;
 import com.copilot.vlance.domain.WorkspaceStatus;
 import com.copilot.vlance.repository.JobMilestoneRepository;
 import com.copilot.vlance.repository.JobWorkspaceRepository;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -49,6 +51,7 @@ public class DeliveryWorkerControlService {
     private final AtomicReference<String> updatedBy = new AtomicReference<>("system");
     private final AtomicReference<Instant> updatedAt = new AtomicReference<>(Instant.now());
     private final AtomicReference<Instant> lastHeartbeatAt = new AtomicReference<>(null);
+    private final AtomicReference<Instant> lastNeedWorkAlertAt = new AtomicReference<>(null);
 
     private final AuditLogService auditLogService;
     private final TelegramApiClient telegramApiClient;
@@ -236,11 +239,49 @@ public class DeliveryWorkerControlService {
         } else {
             activeJobId.set(null);
             status.set("COMPLETED");
-            lastLog.set("Đã hoàn tất toàn bộ hàng đợi đầu việc còn dở!");
+            lastLog.set("Đã hoàn tất toàn bộ dự án — hiện đang trống việc, cần nhận việc mới!");
+            sendNeedNewWorkAlert("Bạn đã hoàn tất toàn bộ dự án trong hàng đợi và hiện đang trống việc.");
         }
         updatedAt.set(Instant.now());
         lastHeartbeatAt.set(Instant.now());
         return getState();
+    }
+
+    /**
+     * Periodic check (every 2 hours, throttled to at most once every 6 hours):
+     * If computer delegation is active and there are NO unfinished projects, notify user on Telegram to pick up new work.
+     */
+    @Scheduled(fixedDelayString = "${copilot.delivery.idle-reminder-ms:7200000}", initialDelay = 300000)
+    public void checkIdleAndNotifyNeedWork() {
+        if (!allowed.get() || activeJobId.get() != null) {
+            return;
+        }
+        Instant lastAlert = lastNeedWorkAlertAt.get();
+        if (lastAlert != null && Duration.between(lastAlert, Instant.now()).toHours() < 6) {
+            return;
+        }
+        boolean hasUnfinished = workspaceRepository.findAllByOrderByCreatedAtDesc().stream()
+                .filter(ws -> ws.getWorkspaceStatus() != WorkspaceStatus.COMPLETED)
+                .anyMatch(ws -> {
+                    List<JobMilestoneEntity> ms = milestoneRepository.findByJobIdOrderByIdAsc(ws.getJob().getId());
+                    return ms.isEmpty() || ms.stream().anyMatch(m -> m.getStatus() != MilestoneStatus.DONE);
+                });
+        if (!hasUnfinished) {
+            sendNeedNewWorkAlert("Hệ thống đang nhượng quyền nhưng hiện không còn dự án nào dở dang.");
+        }
+    }
+
+    private void sendNeedNewWorkAlert(String contextLine) {
+        String chatId = properties.getTelegram().getChatId();
+        if (!telegramApiClient.isReady() || chatId == null || chatId.isBlank()) {
+            return;
+        }
+        lastNeedWorkAlertAt.set(Instant.now());
+        telegramApiClient.sendHtmlMessage(chatId,
+                "<b>[CẦN NHẬN VIỆC MỚI] Hiện đang trống dự án!</b>\n"
+                        + "• " + formatter.escape(contextLine) + "\n"
+                        + "• Bạn hãy dùng Chrome Extension quét việc mới trên vLance hoặc gõ <code>/list</code> để xem top kèo điểm cao và chốt dự án mới nhé!",
+                null);
     }
 
     private boolean isBusyStatus(String st) {
@@ -249,13 +290,15 @@ public class DeliveryWorkerControlService {
     }
 
     private void sendTelegramDelegationSummary(Long firstJobId, List<Long> queue) {
+        if (firstJobId == null) {
+            sendNeedNewWorkAlert("Bạn vừa bật nhượng quyền máy tính nhưng hiện chưa có dự án nào được xác nhận / còn đầu việc dở.");
+            return;
+        }
         String chatId = properties.getTelegram().getChatId();
         if (!telegramApiClient.isReady() || chatId == null || chatId.isBlank()) {
             return;
         }
-        String body = firstJobId == null
-                ? "Hiện không có dự án nào còn đầu việc dở cần làm."
-                : "Bắt đầu dự án <code>#" + firstJobId + "</code>"
+        String body = "Bắt đầu dự án <code>#" + firstJobId + "</code>"
                 + (queue.isEmpty() ? " (không còn việc nào khác trong hàng đợi)." : " → Kế tiếp lần lượt: <code>" + queue + "</code>.");
         telegramApiClient.sendHtmlMessage(chatId,
                 "<b>[NHƯỢNG QUYỀN MÁY TÍNH] Chế độ tuần tự (1 việc/lần, không song song)</b>\n• " + body
