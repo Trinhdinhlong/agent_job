@@ -106,9 +106,11 @@ public class AdminScanController {
                     || dto.title() == null || dto.title().isBlank() || dto.url() == null || dto.url().isBlank()) {
                 continue;
             }
-            // Guard against category/filter listing URLs being imported as individual jobs
+            // Strict allowlist for vLance: real job detail URLs always use /du-an/ or /viec-lam/
             if (dto.source() == JobSource.VLANCE
-                    && (dto.url().contains("/viec-lam-freelance") || dto.title().matches(".*\\(\\d+\\)\\s*$"))) {
+                    && (!(dto.url().contains("/du-an/") || dto.url().contains("/viec-lam/"))
+                    || dto.url().contains("/viec-lam-freelance")
+                    || dto.title().matches(".*\\(\\d+\\)\\s*$"))) {
                 filteredOut++;
                 continue;
             }
