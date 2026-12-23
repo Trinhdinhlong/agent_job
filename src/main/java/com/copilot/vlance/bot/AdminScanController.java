@@ -7,6 +7,7 @@ import com.copilot.vlance.scheduler.JobScanScheduler;
 import com.copilot.vlance.scheduler.PolicyDigestScheduler;
 import com.copilot.vlance.service.AgentChatService;
 import com.copilot.vlance.service.AuditLogService;
+import com.copilot.vlance.service.BrowserAgentControlService;
 import com.copilot.vlance.service.JobDto;
 import com.copilot.vlance.service.JobPipelineService;
 import com.copilot.vlance.service.JobWorkflowService;
@@ -20,13 +21,10 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * Admin endpoints to trigger scans, import jobs from the Scoped Local Browser Agent,
@@ -39,18 +37,13 @@ public class AdminScanController {
 
     private static final int MAX_IMPORT_BATCH = 50;
 
-    private final AtomicBoolean browserAgentAllowed = new AtomicBoolean(false);
-    private final AtomicBoolean browserScanRequested = new AtomicBoolean(false);
-    private final AtomicReference<String> browserLastStatus = new AtomicReference<>("Sẵn sàng");
-    private final AtomicReference<String> browserPermUpdatedBy = new AtomicReference<>("system");
-    private final AtomicReference<Instant> browserPermUpdatedAt = new AtomicReference<>(Instant.now());
-
     private final JobScanScheduler jobScanScheduler;
     private final PolicyDigestScheduler policyDigestScheduler;
     private final JobWorkflowService jobWorkflowService;
     private final AuditLogService auditLogService;
     private final TelegramApiClient telegramApiClient;
     private final AgentChatService agentChatService;
+    private final BrowserAgentControlService browserAgentControl;
     private final CopilotProperties properties;
 
     public AdminScanController(JobScanScheduler jobScanScheduler,
@@ -59,6 +52,7 @@ public class AdminScanController {
                                AuditLogService auditLogService,
                                TelegramApiClient telegramApiClient,
                                AgentChatService agentChatService,
+                               BrowserAgentControlService browserAgentControl,
                                CopilotProperties properties) {
         this.jobScanScheduler = jobScanScheduler;
         this.policyDigestScheduler = policyDigestScheduler;
@@ -66,6 +60,7 @@ public class AdminScanController {
         this.auditLogService = auditLogService;
         this.telegramApiClient = telegramApiClient;
         this.agentChatService = agentChatService;
+        this.browserAgentControl = browserAgentControl;
         this.properties = properties;
     }
 
@@ -163,56 +158,29 @@ public class AdminScanController {
 
     @org.springframework.web.bind.annotation.GetMapping("/browser-agent/permission")
     public Map<String, Object> getBrowserAgentPermission() {
-        Map<String, Object> res = new LinkedHashMap<>();
-        res.put("allowed", browserAgentAllowed.get());
-        res.put("scanRequested", browserScanRequested.get());
-        res.put("lastStatus", browserLastStatus.get());
-        res.put("updatedBy", browserPermUpdatedBy.get());
-        res.put("updatedAt", browserPermUpdatedAt.get());
-        return res;
+        return browserAgentControl.getState();
     }
 
     @PostMapping("/browser-agent/permission")
     public Map<String, Object> setBrowserAgentPermission(@RequestBody Map<String, Object> body,
                                                          HttpServletRequest request) {
         boolean allowed = body != null && Boolean.TRUE.equals(body.get("allowed"));
-        String actor = resolveActor(request);
-        browserAgentAllowed.set(allowed);
-        if (!allowed) {
-            browserScanRequested.set(false);
-            browserLastStatus.set("Đã tắt quyền tự thao tác");
-        } else {
-            browserLastStatus.set("Đã cấp quyền — chờ bấm Quét vLance");
-        }
-        browserPermUpdatedBy.set(actor);
-        browserPermUpdatedAt.set(Instant.now());
-        auditLogService.record(actor, "BROWSER_AGENT_PERMISSION", "COLLECTOR", "LOCAL_BROWSER",
-                "allowed=" + allowed);
-        return getBrowserAgentPermission();
+        return browserAgentControl.setPermission(allowed, resolveActor(request));
     }
 
     @PostMapping("/browser-agent/trigger")
     public ResponseEntity<Map<String, Object>> triggerBrowserScan(HttpServletRequest request) {
-        if (!browserAgentAllowed.get()) {
+        if (!browserAgentControl.triggerScan(resolveActor(request))) {
             return ResponseEntity.status(HttpStatus.CONFLICT)
                     .body(Map.of("error", "Hãy bật nút 'Tự thao tác trình duyệt' trước khi bấm Quét vLance."));
         }
-        String actor = resolveActor(request);
-        browserScanRequested.set(true);
-        browserLastStatus.set("Đã gửi lệnh quét vLance — đang chờ Local Browser Agent chạy...");
-        browserPermUpdatedBy.set(actor);
-        browserPermUpdatedAt.set(Instant.now());
-        auditLogService.record(actor, "BROWSER_AGENT_TRIGGER", "COLLECTOR", "LOCAL_BROWSER", "scanRequested=true");
-        return ResponseEntity.ok(getBrowserAgentPermission());
+        return ResponseEntity.ok(browserAgentControl.getState());
     }
 
     @PostMapping("/browser-agent/ack")
     public Map<String, Object> ackBrowserScan(@RequestBody(required = false) Map<String, String> body) {
-        browserScanRequested.set(false);
         String status = body == null ? "Hoàn tất lượt quét vLance" : body.getOrDefault("status", "Hoàn tất lượt quét vLance");
-        browserLastStatus.set(status);
-        browserPermUpdatedAt.set(Instant.now());
-        return getBrowserAgentPermission();
+        return browserAgentControl.ackScan(status);
     }
 
     @PostMapping("/digest-now")

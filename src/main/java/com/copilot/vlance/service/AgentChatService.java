@@ -6,10 +6,13 @@ import com.copilot.vlance.config.LogMasker;
 import com.copilot.vlance.config.SkillProfileProperties;
 import com.copilot.vlance.config.TenantContext;
 import com.copilot.vlance.domain.AgentMessageEntity;
+import com.copilot.vlance.domain.FeedbackAction;
+import com.copilot.vlance.domain.FeedbackEventEntity;
 import com.copilot.vlance.domain.JobEntity;
 import com.copilot.vlance.domain.SearchGoalEntity;
 import com.copilot.vlance.domain.TelegramLinkEntity;
 import com.copilot.vlance.repository.AgentMessageRepository;
+import com.copilot.vlance.repository.FeedbackEventRepository;
 import com.copilot.vlance.repository.TelegramLinkRepository;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
@@ -23,15 +26,18 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * Unified Web + Telegram conversation service.
- * Supports slash commands AND natural Vietnamese work conversation backed by LlmService (Gemini/OpenAI/DeepSeek)
- * with an intelligent offline fallback when `LLM_PROVIDER=mock`.
- * Strictly preserves Human-in-the-Loop guardrails (no auto-login, no auto-bid, no auto-send).
+ * Unified Web + Telegram conversation service with:
+ * - Multi-turn conversation memory (injects recent chat history into LLM calls)
+ * - Active learning from chat ("ghi nhớ: ...", "từ giờ ...", "tôi không làm ...") stored in `feedback_events`
+ * - Direct Vietnamese action triggers ("quét việc vlance", "quét freelancer", etc.)
+ * - Real Gemini / OpenAI / DeepSeek chat when configured + smart offline fallback
+ * Strictly preserves Human-in-the-Loop guardrails.
  */
 @Service
 public class AgentChatService {
 
     private final AgentMessageRepository messageRepository;
+    private final FeedbackEventRepository feedbackEventRepository;
     private final JobPipelineService pipelineService;
     private final JobManagementService managementService;
     private final ReplyAssistService replyAssistService;
@@ -40,11 +46,14 @@ public class AgentChatService {
     private final KpiSummaryService kpiSummaryService;
     private final TelegramLinkService telegramLinkService;
     private final TelegramLinkRepository telegramLinkRepository;
+    private final BrowserAgentControlService browserAgentControl;
+    private final AuditLogService auditLogService;
     private final LlmService llmService;
     private final SkillProfileProperties skillProfile;
     private final CopilotProperties properties;
 
     public AgentChatService(AgentMessageRepository messageRepository,
+                            FeedbackEventRepository feedbackEventRepository,
                             JobPipelineService pipelineService,
                             JobManagementService managementService,
                             ReplyAssistService replyAssistService,
@@ -53,10 +62,13 @@ public class AgentChatService {
                             KpiSummaryService kpiSummaryService,
                             TelegramLinkService telegramLinkService,
                             TelegramLinkRepository telegramLinkRepository,
+                            BrowserAgentControlService browserAgentControl,
+                            AuditLogService auditLogService,
                             LlmService llmService,
                             SkillProfileProperties skillProfile,
                             CopilotProperties properties) {
         this.messageRepository = messageRepository;
+        this.feedbackEventRepository = feedbackEventRepository;
         this.pipelineService = pipelineService;
         this.managementService = managementService;
         this.replyAssistService = replyAssistService;
@@ -65,6 +77,8 @@ public class AgentChatService {
         this.kpiSummaryService = kpiSummaryService;
         this.telegramLinkService = telegramLinkService;
         this.telegramLinkRepository = telegramLinkRepository;
+        this.browserAgentControl = browserAgentControl;
+        this.auditLogService = auditLogService;
         this.llmService = llmService;
         this.skillProfile = skillProfile;
         this.properties = properties;
@@ -108,7 +122,8 @@ public class AgentChatService {
         String token = tg.getBotToken();
         boolean botConfigured = token != null && !token.isBlank() && !token.contains("your_");
         String chatId = tg.getChatId();
-        boolean chatIdConfigured = chatId != null && !chatId.isBlank() && !"555000111".equals(chatId.trim());
+        boolean chatIdConfigured = chatId != null && !chatId.isBlank()
+                && !"555000111".equals(chatId.trim()) && !"0".equals(chatId.trim());
         String maskedChat = !chatIdConfigured ? null
                 : (chatId.length() > 4 ? "***" + chatId.substring(chatId.length() - 4) : "****");
 
@@ -135,22 +150,18 @@ public class AgentChatService {
         if (text.startsWith("/help") || text.startsWith("/start")) {
             return buildHelpText();
         }
-
         if (text.startsWith("/kpi") || text.startsWith("/status")) {
             return buildKpiText();
         }
-
         if (text.startsWith("/scan")) {
             var scanLog = pipelineService.runScanPipeline();
             return String.format("Quét hoàn tất (%s): lấy về %d tin, mới %d, qua bộ lọc %d, thông báo %d.",
                     scanLog.getCollectorUsed(), scanLog.getFetchedCount(),
                     scanLog.getNewCount(), scanLog.getPassedRuleCount(), scanLog.getNotifiedCount());
         }
-
         if (text.startsWith("/list")) {
             return buildTopJobsText();
         }
-
         if (text.startsWith("/job")) {
             String rawId = text.length() > 4 ? text.substring(4).trim() : "";
             try {
@@ -176,7 +187,6 @@ public class AgentChatService {
                 return "Cú pháp: /job <mã> (vd: /job 12)";
             }
         }
-
         if (text.startsWith("/goal")) {
             String goalInput = text.length() > 5 ? text.substring(5).trim() : "";
             if (goalInput.isBlank()) {
@@ -193,19 +203,17 @@ public class AgentChatService {
                     goal.getGoalText(), goal.getTargetPlatforms(),
                     goal.getPlannedMaxPages(), goal.getGeneratedQueriesJson());
         }
-
         if (text.startsWith("/start_job")) {
             String rawId = text.length() > 10 ? text.substring(10).trim() : "";
             try {
                 Long jobId = Long.parseLong(rawId);
                 var result = deliveryWorkspaceService.startJobDelivery(jobId, actor);
-                return String.format("Đã khởi tạo không gian bàn giao cho công việc #%d tại %s (%d mốc công việc). Mở mục Bàn giao dự án để theo dõi.",
+                return String.format("Đã khởi tạo không gian bàn giao cho công việc #%d tại %s (%d mốc công việc).",
                         jobId, result.workspace().getLocalPath(), result.milestones().size());
             } catch (Exception ex) {
                 return "Không thể khởi tạo bàn giao: " + ex.getMessage();
             }
         }
-
         if (text.startsWith("/learn_draft")) {
             String payload = text.length() > 12 ? text.substring(12).trim() : "";
             int sep = payload.indexOf('|');
@@ -221,7 +229,6 @@ public class AgentChatService {
                 return "Lỗi lưu /learn_draft: " + ex.getMessage();
             }
         }
-
         if (text.startsWith("/reply")) {
             String replyInput = text.substring(6).trim();
             if (replyInput.isBlank()) {
@@ -230,94 +237,134 @@ public class AgentChatService {
             return formatReplyAssist(replyInput);
         }
 
-        // Natural conversation with the Freelance Co-pilot!
-        return handleNaturalWorkChat(text);
+        return handleNaturalWorkChat(text, actor);
     }
 
-    private String handleNaturalWorkChat(String text) {
+    private String handleNaturalWorkChat(String text, String actor) {
         String lower = text.toLowerCase(Locale.ROOT);
 
-        // If user explicitly pasted a client message to draft a reply
+        // 1. Direct natural action: "quét việc vlance" / "quét vlance"
+        if (lower.contains("quét") && lower.contains("vlance")) {
+            if (browserAgentControl.triggerScan(actor)) {
+                return "Đã gửi lệnh quét vLance tới Local Browser Agent! Nếu bạn đang chạy `.\\local-browser-agent\\run-agent.ps1 -Watch`, trình duyệt sẽ tự mở trong vòng 5 giây để quét các việc IT còn hạn sát.";
+            }
+            return "Chưa thể quét vLance vì công tắc 'Tự thao tác trình duyệt' đang TẮT. Bạn vào mục 'Bộ quét & Chỉ số' bật công tắc đó lên rồi nhắn lại 'Quét việc vLance' hoặc bấm nút 'Quét vLance (Trình duyệt)'.";
+        }
+
+        // 2. Direct natural learning from user instructions ("ghi nhớ:", "từ giờ", "tôi không làm", "lưu ý:", "ưu tiên")
+        if (lower.startsWith("ghi nhớ") || lower.startsWith("lưu ý") || lower.startsWith("từ giờ")
+                || lower.contains("tôi không làm") || lower.contains("mình không làm") || lower.startsWith("ưu tiên")) {
+            FeedbackEventEntity learned = new FeedbackEventEntity();
+            learned.setTenantId(TenantContext.currentTenantId());
+            learned.setAction(FeedbackAction.EDITED_PROPOSAL);
+            learned.setNote("[CHAT_PREFERENCE] " + LogMasker.mask(text));
+            learned.setExcludedFromFewShot(false);
+            feedbackEventRepository.save(learned);
+            auditLogService.record(actor, "CHAT_LEARNED_PREFERENCE", "MEMORY", String.valueOf(learned.getId()),
+                    "Learned user preference from chat");
+            return "Mình đã ghi nhớ quy tắc này vào bộ nhớ dài hạn của Trợ lý:\n- \"" + text + "\"\n\nCác lần trao đổi, chấm điểm và tư vấn sau mình sẽ ưu tiên áp dụng đúng quy tắc bạn vừa dặn.";
+        }
+
+        // 3. Client message reply drafting
         if (lower.startsWith("khách nhắn") || lower.startsWith("khach nhan")
                 || lower.startsWith("khách hỏi") || lower.startsWith("client:")) {
             return formatReplyAssist(text);
         }
 
-        // If a real LLM provider (Gemini / OpenAI / DeepSeek) is configured, use it for genuine free-form work coaching!
+        // 4. Real LLM conversation with multi-turn memory + learned user preferences!
         if (!"mock".equalsIgnoreCase(llmService.providerName())) {
+            String recentConversation = buildRecentConversationContext();
+            String learnedNotes = buildLearnedPreferencesContext();
             String systemPrompt = """
-                    Bạn là Trợ lý Freelance chuyên nghiệp (Human-in-the-Loop) hỗ trợ lập trình viên Java/Spring Boot nhận việc trên vLance.vn và Freelancer.com.
+                    Bạn là Trợ lý Freelance thông minh (Human-in-the-Loop) đồng hành với lập trình viên Java/Spring Boot tìm và chốt việc trên vLance.vn và Freelancer.com.
                     Nguyên tắc cứng:
-                    - Trả lời tự nhiên, ngắn gọn, đi thẳng vào việc bằng tiếng Việt.
-                    - KHÔNG bao giờ đề xuất tự đăng nhập hay tự bấm gửi chào giá tự động lên sàn (tránh khóa tài khoản).
-                    - KHÔNG chèn số điện thoại, email, Zalo, Facebook hay link ngoài vào mẫu chào giá.
-                    - Dựa trên hồ sơ kỹ năng và danh sách việc thực tế hiện có dưới đây để tư vấn cụ thể:
+                    - Trò chuyện tự nhiên, ngắn gọn, đi thẳng vào vấn đề bằng tiếng Việt.
+                    - Ghi nhớ và tuân thủ các quy tắc người dùng đã dạy bên dưới.
+                    - KHÔNG đề xuất tự đăng nhập/tự gửi chào giá lên sàn; KHÔNG chèn SĐT/email/Zalo vào mẫu chào giá.
 
-                    Hồ sơ kỹ năng hiện tại:
+                    Hồ sơ kỹ năng:
+                    %s
+
+                    Những quy tắc người dùng đã dặn (bộ nhớ học từ giao tiếp):
                     %s
 
                     Top công việc hiện có trong hệ thống:
                     %s
-                    """.formatted(skillProfile.toPromptSummary(), buildTopJobsText());
+
+                    Lịch sử hội thoại gần nhất:
+                    %s
+                    """.formatted(skillProfile.toPromptSummary(), learnedNotes, buildTopJobsText(), recentConversation);
             try {
                 String aiReply = llmService.chat(systemPrompt, text);
                 if (aiReply != null && !aiReply.isBlank()) {
                     return aiReply;
                 }
             } catch (Exception ex) {
-                return "Gọi AI gặp lỗi tạm thời (" + ex.getMessage() + "). Bạn vẫn có thể dùng các lệnh /kpi, /list, /scan, /reply hoặc /goal.";
+                return "Gọi AI gặp lỗi tạm thời (" + ex.getMessage() + "). Bạn vẫn có thể dùng /kpi, /list, /scan, /reply hoặc /goal.";
             }
         }
 
-        // Intelligent Vietnamese offline assistant when LLM_PROVIDER=mock
-        String offlineNote = "\n\n(Lưu ý: Hiện đang chạy chế độ ngoại tuyến mock. Để Trợ lý trả lời sâu bằng AI Gemini thật, hãy đặt LLM_PROVIDER=gemini và LLM_API_KEY trong file .env.)";
+        // 5. Offline fallback when LLM_PROVIDER=mock (no API key yet)
+        String offlineNote = "\n\n(Hiện đang ở chế độ ngoại tuyến mock chưa gắn API AI. Để Trợ lý nói chuyện tự do và thông minh như Gemini thật, hãy lấy khóa miễn phí tại aistudio.google.com/apikey và điền LLM_PROVIDER=gemini + LLM_API_KEY vào file .env.)";
 
         if (lower.contains("làm gì") || lower.contains("lam gi") || lower.contains("giúp gì")
                 || lower.contains("chào") || lower.contains("hello") || lower.equals("hi")) {
             return """
-                    Chào bạn! Mình là Trợ lý Freelance của bạn. Mình hỗ trợ bạn toàn bộ quy trình tìm và chốt việc trên vLance & Freelancer.com:
-                    1. Quét & chấm điểm việc mới phù hợp Java / Spring Boot / MySQL / Docker (/scan và /list).
-                    2. Soạn sẵn bản chào giá chuẩn (tự động chặn lọt SĐT/email/Zalo để không bị khóa nick) ở mục Duyệt công việc.
-                    3. Phân tích tin nhắn khách & bắt lỗi phát sinh ngoài phạm vi (gõ /reply <tin khách> hoặc "Khách nhắn: ...").
-                    4. Lập mục tiêu tìm việc dài hạn (/goal <mục tiêu>) và chia mốc bàn giao dự án (/start_job <mã việc>).
-                    5. Tư vấn tối ưu hồ sơ (profile) và chiến lược báo giá để tăng tỷ lệ chốt việc.
-
-                    Bạn muốn mình quét việc mới (/scan), xem danh sách việc đang có (/list), hay tư vấn sửa hồ sơ vLance/Freelancer?
+                    Chào bạn! Mình là Trợ lý Freelance của bạn. Bạn có thể nói chuyện trực tiếp với mình:
+                    - Dạy mình thói quen của bạn: gõ "Ghi nhớ: tôi không làm Android, chỉ nhận Java Spring Boot từ 3 triệu"
+                    - Quét việc vLance: gõ "Quét việc vLance"
+                    - Xem việc ngon nhất: gõ /list hoặc bấm "Việc điểm cao (/list)"
+                    - Nhờ soạn trả lời khách: gõ "Khách nhắn: <nội dung>"
+                    - Tư vấn tối ưu hồ sơ & chốt việc: gõ "Tư vấn sửa hồ sơ vLance"
                     """.trim() + offlineNote;
         }
 
         if (lower.contains("việc") || lower.contains("job") || lower.contains("dự án") || lower.contains("tìm")) {
-            return buildTopJobsText()
-                    + "\n\nBạn có thể gõ /scan để quét mẻ mới hoặc /job <mã> để xem chi tiết & bản nháp chào giá."
-                    + offlineNote;
+            return buildTopJobsText() + offlineNote;
         }
 
         if (lower.contains("hồ sơ") || lower.contains("profile") || lower.contains("chốt")
                 || lower.contains("nhận việc") || lower.contains("báo giá") || lower.contains("chào giá")) {
             return """
-                    Để tăng mạnh tỷ lệ nhận việc Java/Spring Boot trên vLance & Freelancer.com:
-                    1. Tiêu đề hồ sơ rõ ràng theo kết quả: "Lập trình viên Backend Java / Spring Boot / REST API & MySQL — Bàn giao nhanh, có Docker".
-                    2. Portfolio tối thiểu 2–3 dự án thật (chụp màn hình kiến trúc API, Swagger, Dashboard, ghi rõ bài toán & kết quả).
-                    3. Khi gửi chào giá:
-                       - 2 câu đầu nhắc thẳng bài toán khách đang nêu (chứng minh đã đọc kỹ, không copy mẫu chung).
-                       - Đề xuất chia 2–3 mốc nghiệm thu rõ ràng thay vì báo giá cục.
-                       - Đặt 2 câu hỏi kỹ thuật sắc bén để khách phải nhắn lại.
-                    4. Trên vLance, kiểm tra số dư Credit vì các việc IT chất lượng thường yêu cầu Credit để nộp hồ sơ.
-
-                    Nếu bạn đang nhắm 1 dự án cụ thể, hãy dán mô tả dự án hoặc gõ /job <mã> để mình phân tích chi tiết!
+                    Chiến lược tối ưu hồ sơ & chào giá để tăng tỷ lệ chốt việc Java/Spring Boot:
+                    1. Tiêu đề hồ sơ nêu rõ kết quả: "Backend Java / Spring Boot / REST API & MySQL — Bàn giao nhanh, có Docker".
+                    2. Chào giá 3 phần: nhắc thẳng bài toán của khách (2 câu) -> chia 2–3 mốc nghiệm thu -> đặt 2 câu hỏi kỹ thuật để khách phải trả lời.
+                    3. Bạn có thể dạy thêm quy tắc riêng bằng cách nhắn: "Ghi nhớ: <quy tắc của bạn>".
                     """.trim() + offlineNote;
         }
 
         return """
-                Mình đã nhận tin nhắn của bạn: "%s"
-
-                Bạn có thể trao đổi trực tiếp theo các hướng sau:
-                - Xem việc đang có: gõ /list hoặc bấm nút "Việc điểm cao (/list)"
-                - Quét việc mới ngay: gõ /scan
-                - Nhờ soạn trả lời tin nhắn khách: gõ /reply <nội dung khách nhắn>
-                - Đặt mục tiêu tìm việc: gõ /goal Tìm việc Java Spring Boot >= 200 USD
-                - Xem chỉ số & ngân sách: gõ /kpi
+                Mình đã nhận tin nhắn: "%s"
+                Bạn có thể nhắn:
+                - "Ghi nhớ: <quy tắc>" để dạy mình ưu tiên hoặc loại trừ loại việc
+                - "Quét việc vLance" để kích hoạt trình duyệt quét vLance
+                - "Khách nhắn: <nội dung>" để nhờ phân tích và soạn trả lời
                 """.formatted(text).trim() + offlineNote;
+    }
+
+    private String buildRecentConversationContext() {
+        List<AgentMessageEntity> recent = listRecentMessages(10);
+        if (recent.isEmpty()) return "(Chưa có lịch sử)";
+        StringBuilder sb = new StringBuilder();
+        for (AgentMessageEntity m : recent) {
+            sb.append(m.getSender()).append(": ").append(m.getContent()).append("\n");
+        }
+        return sb.toString().trim();
+    }
+
+    private String buildLearnedPreferencesContext() {
+        List<FeedbackEventEntity> notes = feedbackEventRepository.findAll().stream()
+                .filter(f -> !f.isExcludedFromFewShot()
+                        && TenantContext.currentTenantId().equals(f.getTenantId())
+                        && f.getNote() != null && f.getNote().startsWith("[CHAT_PREFERENCE]"))
+                .toList();
+        if (notes.isEmpty()) return "(Chưa có quy tắc tùy chỉnh từ chat)";
+        StringBuilder sb = new StringBuilder();
+        int start = Math.max(0, notes.size() - 10);
+        for (int i = start; i < notes.size(); i++) {
+            sb.append("- ").append(notes.get(i).getNote().replace("[CHAT_PREFERENCE] ", "")).append("\n");
+        }
+        return sb.toString().trim();
     }
 
     private String formatReplyAssist(String replyInput) {
@@ -338,17 +385,16 @@ public class AgentChatService {
 
     private String buildHelpText() {
         return """
-                Danh sách lệnh hỗ trợ (Trợ lý luôn giữ chế độ duyệt tay an toàn — không tự đăng nhập/gửi báo giá lên sàn):
-                - /kpi hoặc /status : Xem chỉ số 7 ngày, ngân sách AI hôm nay và trạng thái bộ quét
-                - /scan : Quét tin mới ngay
-                - /list : Top 10 công việc điểm cao nhất
-                - /job <mã> : Xem chi tiết & bản nháp chào giá của công việc
-                - /reply <tin khách> hoặc /reply <mã việc> | <tin khách> : Phân tích phát sinh phạm vi & soạn nháp trả lời an toàn
-                - /goal <mục tiêu + ràng buộc> : Tạo mục tiêu tìm việc tự động (7 ngày)
-                - /start_job <mã việc> : Tạo không gian bàn giao SPEC.md & danh sách mốc công việc
-                - /learn_draft <mã việc> | <bản chào giá bạn đã sửa> : Lưu văn phong thật để Trợ lý học
-
-                Ngoài lệnh, bạn có thể nhắn tiếng Việt bình thường để hỏi về danh sách việc, tối ưu hồ sơ hoặc chiến lược chào giá.
+                Danh sách lệnh & cách giao tiếp:
+                - Nhắn "Ghi nhớ: <quy tắc>" để dạy Trợ lý sở thích/ràng buộc của bạn
+                - Nhắn "Quét việc vLance" để chạy trình duyệt cục bộ quét vLance
+                - /kpi hoặc /status : Xem chỉ số 7 ngày & ngân sách AI
+                - /scan : Quét Freelancer.com ngay
+                - /list : Top 10 việc điểm cao
+                - /job <mã> : Xem chi tiết & bản nháp chào giá
+                - /reply <tin khách> : Soạn trả lời an toàn (chống phát sinh phạm vi & lọc liên hệ)
+                - /goal <mục tiêu> : Tạo mục tiêu tìm việc dài hạn
+                - /start_job <mã việc> : Tạo không gian bàn giao dự án
                 """.trim();
     }
 
@@ -380,7 +426,7 @@ public class AgentChatService {
     private String buildTopJobsText() {
         List<JobEntity> jobs = managementService.getTopRecommendedJobs();
         if (jobs.isEmpty()) {
-            return "Hiện chưa có công việc nào đạt ngưỡng điểm thông báo trong cơ sở dữ liệu. Hãy bấm Quét việc mới (/scan) hoặc kiểm tra mục Duyệt công việc.";
+            return "Hiện chưa có công việc nào đạt ngưỡng điểm thông báo. Hãy bấm Quét việc mới (/scan) hoặc Quét vLance (Trình duyệt).";
         }
         StringBuilder sb = new StringBuilder("Top công việc điểm cao:\n");
         for (JobEntity j : jobs) {
