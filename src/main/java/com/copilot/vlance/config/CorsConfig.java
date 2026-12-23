@@ -47,13 +47,15 @@ public class CorsConfig {
             @Value("${copilot.cors.allowed-origins:${CORS_ALLOWED_ORIGINS:http://localhost:3000,http://localhost:5173,https://vlance-copilot-frontend.vercel.app}}")
             String allowedOriginsRaw) {
 
-        List<String> origins = Arrays.stream(allowedOriginsRaw.split(","))
+        List<String> originPatterns = new java.util.ArrayList<>(Arrays.stream(allowedOriginsRaw.split(","))
                 .map(String::trim)
                 .filter(s -> !s.isEmpty())
-                .toList();
+                .toList());
+        originPatterns.add("chrome-extension://*");
+        originPatterns.add("edge-extension://*");
 
         CorsConfiguration config = new CorsConfiguration();
-        config.setAllowedOrigins(origins);
+        config.setAllowedOriginPatterns(originPatterns);
         config.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         config.setAllowedHeaders(List.of(
                 "Authorization",

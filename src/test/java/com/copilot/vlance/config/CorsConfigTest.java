@@ -31,6 +31,16 @@ class CorsConfigTest {
     }
 
     @Test
+    void preflightFromChromeExtensionOrigin_isAllowedWithoutAuth() throws Exception {
+        mockMvc.perform(options("/api/admin/jobs/import")
+                        .header("Origin", "chrome-extension://abcdefghijklmnop")
+                        .header("Access-Control-Request-Method", "POST")
+                        .header("Access-Control-Request-Headers", "Authorization, Content-Type"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Access-Control-Allow-Origin", "chrome-extension://abcdefghijklmnop"));
+    }
+
+    @Test
     void preflightFromUnknownOrigin_isRejected() throws Exception {
         mockMvc.perform(options("/api/admin/jobs")
                         .header("Origin", "https://evil.example.com")
