@@ -246,6 +246,23 @@ textarea { width: 100%; font-family: inherit; resize: vertical; }
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 11px;
 }
+.muted-toggle {
+  background: transparent;
+  border: none;
+  color: var(--muted);
+  font-size: 12px;
+  cursor: pointer;
+  padding: 2px 0;
+  text-align: center;
+}
+.muted-toggle:hover { color: var(--text); }
+.advanced-box {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
 
 .progress-bar {
   height: 6px;

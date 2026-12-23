@@ -18,18 +18,29 @@ const NAV_ITEMS: { id: Tab; label: string }[] = [
   { id: "delivery", label: "Delivery Workspaces" }
 ];
 
+function defaultApiBaseUrl(): string {
+  const saved = loadAuth()?.apiBaseUrl;
+  if (saved) return saved;
+  const envBase = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.trim();
+  if (envBase) return envBase;
+  if (typeof window !== "undefined" && window.location.hostname.endsWith("vercel.app")) {
+    return "http://localhost:8080";
+  }
+  return "";
+}
+
 export default function App() {
   const [tab, setTab] = useState<Tab>("jobs");
   const [auth, setAuth] = useState<AuthConfig | null>(() => loadAuth());
 
-  // Login form state
   const [mode, setMode] = useState<"basic" | "apikey">("basic");
   const [username, setUsername] = useState("admin");
   const [password, setPassword] = useState("");
   const [apiKey, setApiKey] = useState("");
   const [role, setRole] = useState<AuthConfig["role"]>("OWNER");
   const [tenantId, setTenantId] = useState("1");
-  const [apiBaseUrl, setApiBaseUrl] = useState(() => loadAuth()?.apiBaseUrl || "");
+  const [apiBaseUrl, setApiBaseUrl] = useState<string>(() => defaultApiBaseUrl());
+  const [showAdvanced, setShowAdvanced] = useState(false);
   const [loginErr, setLoginErr] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -80,46 +91,31 @@ export default function App() {
         <form className="login-card" onSubmit={handleLogin}>
           <div>
             <h1 className="login-title">Co-pilot Control Plane</h1>
-            <p className="login-sub">Human-in-the-Loop Operations</p>
+            <p className="login-sub">Đăng nhập quản trị</p>
           </div>
 
           {loginErr && <div className="alert alert-err" style={{ marginBottom: 0 }}>{loginErr}</div>}
 
-          <div className="field-group">
-            <label className="field-label">Backend API URL</label>
-            <input
-              value={apiBaseUrl}
-              onChange={(e) => setApiBaseUrl(e.target.value)}
-              placeholder="https://<service>.onrender.com hoặc http://localhost:8080"
-            />
-          </div>
-
-          <div className="field-group">
-            <label className="field-label">Phương thức xác thực</label>
-            <select value={mode} onChange={(e) => setMode(e.target.value as "basic" | "apikey")}>
-              <option value="basic">HTTP Basic Auth (Username / Password)</option>
-              <option value="apikey">X-Admin-Key</option>
-            </select>
-          </div>
-
           {mode === "basic" ? (
             <>
               <div className="field-group">
-                <label className="field-label">Username</label>
+                <label className="field-label">Tài khoản</label>
                 <input
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
                   placeholder="admin"
+                  autoComplete="username"
                   required
                 />
               </div>
               <div className="field-group">
-                <label className="field-label">Password</label>
+                <label className="field-label">Mật khẩu</label>
                 <input
                   type="password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="ADMIN_PASSWORD"
+                  placeholder="Nhập mật khẩu"
+                  autoComplete="current-password"
                   required
                 />
               </div>
@@ -131,36 +127,60 @@ export default function App() {
                 type="password"
                 value={apiKey}
                 onChange={(e) => setApiKey(e.target.value)}
-                placeholder="ADMIN_API_KEY"
+                placeholder="Nhập API Key"
                 required
               />
             </div>
           )}
 
-          <div className="row">
-            <div className="field-group" style={{ flex: 1 }}>
-              <label className="field-label">Role</label>
-              <select value={role} onChange={(e) => setRole(e.target.value as AuthConfig["role"])}>
-                <option value="OWNER">OWNER</option>
-                <option value="ADMIN">ADMIN</option>
-                <option value="OPERATOR">OPERATOR</option>
-                <option value="VIEWER">VIEWER</option>
-              </select>
-            </div>
-            <div className="field-group" style={{ width: 110 }}>
-              <label className="field-label">Tenant ID</label>
-              <input value={tenantId} onChange={(e) => setTenantId(e.target.value)} placeholder="1" />
-            </div>
-          </div>
-
           <button type="submit" className="btn btn-primary" disabled={submitting} style={{ padding: "9px 14px" }}>
-            {submitting ? "Đang xác thực..." : "Đăng nhập"}
+            {submitting ? "Đang đăng nhập..." : "Đăng nhập"}
           </button>
 
-          <div className="login-hint">
-            Backend chạy local: điền <code>http://localhost:8080</code> (hoặc mở trực tiếp <code>http://localhost:3000</code>).<br />
-            Backend trên Render: điền <code>https://&lt;service&gt;.onrender.com</code> và thông tin <code>ADMIN_USERNAME</code> / <code>ADMIN_PASSWORD</code>.
-          </div>
+          <button
+            type="button"
+            className="muted-toggle"
+            onClick={() => setShowAdvanced((v) => !v)}
+          >
+            {showAdvanced ? "Ẩn tùy chọn kết nối" : "Tùy chọn kết nối (Server / API Key / Role)"}
+          </button>
+
+          {showAdvanced && (
+            <div className="advanced-box">
+              <div className="field-group">
+                <label className="field-label">Backend URL</label>
+                <input
+                  value={apiBaseUrl}
+                  onChange={(e) => setApiBaseUrl(e.target.value)}
+                  placeholder="http://localhost:8080 hoặc https://xxx.onrender.com"
+                />
+              </div>
+
+              <div className="field-group">
+                <label className="field-label">Kiểu đăng nhập</label>
+                <select value={mode} onChange={(e) => setMode(e.target.value as "basic" | "apikey")}>
+                  <option value="basic">Tài khoản &amp; Mật khẩu</option>
+                  <option value="apikey">API Key</option>
+                </select>
+              </div>
+
+              <div className="row">
+                <div className="field-group" style={{ flex: 1 }}>
+                  <label className="field-label">Role</label>
+                  <select value={role} onChange={(e) => setRole(e.target.value as AuthConfig["role"])}>
+                    <option value="OWNER">OWNER</option>
+                    <option value="ADMIN">ADMIN</option>
+                    <option value="OPERATOR">OPERATOR</option>
+                    <option value="VIEWER">VIEWER</option>
+                  </select>
+                </div>
+                <div className="field-group" style={{ width: 96 }}>
+                  <label className="field-label">Tenant</label>
+                  <input value={tenantId} onChange={(e) => setTenantId(e.target.value)} placeholder="1" />
+                </div>
+              </div>
+            </div>
+          )}
         </form>
       </div>
     );
