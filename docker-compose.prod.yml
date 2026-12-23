@@ -57,8 +57,9 @@ services:
       COLLECTOR_PLAYWRIGHT_FALLBACK: ${COLLECTOR_PLAYWRIGHT_FALLBACK:-false}
       LLM_PROVIDER: ${LLM_PROVIDER:-gemini}
       LLM_API_KEY: ${LLM_API_KEY:?LLM_API_KEY is required}
-      LLM_FAST_MODEL: ${LLM_FAST_MODEL:-gemini-2.5-flash}
-      LLM_SMART_MODEL: ${LLM_SMART_MODEL:-gemini-2.5-pro}
+      LLM_MODEL: ${LLM_MODEL:-gemini-3-flash-preview}
+      LLM_FAST_MODEL: ${LLM_FAST_MODEL:-gemini-3.1-flash-lite}
+      LLM_SMART_MODEL: ${LLM_SMART_MODEL:-gemini-3-flash-preview}
       LLM_DAILY_BUDGET_USD: ${LLM_DAILY_BUDGET_USD:-0.5}
       LLM_MAX_CALLS_PER_DAY: ${LLM_MAX_CALLS_PER_DAY:-150}
       TELEGRAM_ENABLED: ${TELEGRAM_ENABLED:-true}
