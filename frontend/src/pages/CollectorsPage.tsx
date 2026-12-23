@@ -29,17 +29,20 @@ interface GateReview {
 export function CollectorsPage() {
   const [kpi, setKpi] = useState<KpiSummary | null>(null);
   const [gate, setGate] = useState<GateReview | null>(null);
+  const [browserAllowed, setBrowserAllowed] = useState<boolean>(false);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
 
   const load = async () => {
     try {
-      const [k, g] = await Promise.all([
+      const [k, g, perm] = await Promise.all([
         apiFetch<KpiSummary>("/api/admin/kpi-summary?days=7"),
-        apiFetch<GateReview>("/api/admin/gate-review?days=28")
+        apiFetch<GateReview>("/api/admin/gate-review?days=28"),
+        apiFetch<{ allowed: boolean }>("/api/admin/browser-agent/permission")
       ]);
       setKpi(k);
       setGate(g);
+      setBrowserAllowed(perm.allowed);
     } catch (e: unknown) {
       setMsg(e instanceof Error ? e.message : String(e));
     }
@@ -74,11 +77,34 @@ export function CollectorsPage() {
     await load();
   };
 
+  const toggleBrowserPermission = async () => {
+    const next = !browserAllowed;
+    if (next && !confirm("Cho phép Trợ lý tự mở trình duyệt khóa 2 domain (vLance & Freelancer) để quét việc còn hạn sát?")) return;
+    try {
+      const res = await apiFetch<{ allowed: boolean }>("/api/admin/browser-agent/permission", {
+        method: "POST",
+        body: JSON.stringify({ allowed: next })
+      });
+      setBrowserAllowed(res.allowed);
+      setMsg(res.allowed
+        ? "Đã BẬT quyền tự thao tác trình duyệt (khóa phạm vi vLance & Freelancer)."
+        : "Đã TẮT quyền tự thao tác trình duyệt.");
+    } catch (e: unknown) {
+      setMsg(e instanceof Error ? e.message : String(e));
+    }
+  };
+
   return (
     <div>
       <div className="between" style={{ marginBottom: 16 }}>
         <h1 style={{ margin: 0 }}>Bộ quét &amp; Chỉ số</h1>
         <div className="row">
+          <button
+            className={`btn ${browserAllowed ? "btn-primary" : ""}`}
+            onClick={() => void toggleBrowserPermission()}
+          >
+            Tự thao tác trình duyệt: {browserAllowed ? "ĐANG BẬT" : "ĐANG TẮT"}
+          </button>
           <button className="btn" onClick={() => void toggleDryRun()}>
             Chế độ: {kpi?.dryRun ? "Chạy thử (DRY-RUN)" : "Chạy thật (LIVE)"}
           </button>

@@ -261,8 +261,45 @@ async function pushToBackend(jobs) {
   console.log("[LocalAgent] Đã đẩy về Backend thành công:", JSON.stringify(summary));
 }
 
+async function checkBrowserAgentPermission() {
+  const resp = await fetch(`${BACKEND_URL}/api/admin/browser-agent/permission`, {
+    method: "GET",
+    headers: buildAuthHeaders()
+  });
+  if (!resp.ok) {
+    throw new Error(`Không kiểm tra được quyền tự thao tác từ Backend (HTTP ${resp.status})`);
+  }
+  const data = await resp.json();
+  return Boolean(data.allowed);
+}
+
+function parseDeadlineHours(text) {
+  if (!text) return 9999;
+  const lower = text.toLowerCase();
+  if (lower.includes("hết hạn") || lower.includes("đã đóng")) return -1;
+  const days = lower.match(/(\d+)\s*ngày/);
+  const hours = lower.match(/(\d+)\s*giờ/);
+  if (!days && !hours) return 9999;
+  return (days ? Number(days[1]) * 24 : 0) + (hours ? Number(hours[1]) : 0);
+}
+
+function isLikelyFeasibleTechJob(item) {
+  const hay = `${item.title} ${item.description} ${(item.skills || []).join(" ")}`.toLowerCase();
+  const blacklist = ["tăng review", "review map", "google map", "logo", "figma", "ui/ux", "chạy ads", "viết content", "ctv bán hàng", "thiết kế đồ họa", "dựng video"];
+  if (blacklist.some((b) => hay.includes(b))) return false;
+  const techSignals = ["java", "spring", "backend", "api", "rest", "mysql", "sql", "docker", "web", "website", "phần mềm", "app", "python", "node", "react", "tool", "bot", "telegram", "crawl", "scraping", "webhook", "excel", "csv", "automation", "lập trình", "hệ thống"];
+  return techSignals.some((t) => hay.includes(t));
+}
+
 async function runOnce() {
-  console.log(`[LocalAgent] Khởi chạy Chrome riêng khóa 2 domain (vlance.vn & vn.freelancer.com) | profile=${PROFILE_DIR}`);
+  const allowed = await checkBrowserAgentPermission();
+  if (!allowed) {
+    console.log("[LocalAgent] CHƯA ĐƯỢC CẤP QUYỀN: Công tắc 'Tự thao tác trình duyệt' trên giao diện Web đang TẮT.");
+    console.log("[LocalAgent] Vào mục 'Bộ quét & Chỉ số' trên Web -> bật 'Tự thao tác trình duyệt' rồi chạy lại.");
+    return;
+  }
+
+  console.log(`[LocalAgent] Đã có quyền từ giao diện Web. Khởi chạy Chrome riêng khóa 2 domain | profile=${PROFILE_DIR}`);
   const context = await chromium.launchPersistentContext(PROFILE_DIR, {
     channel: "chrome",
     headless: HEADLESS,
@@ -290,8 +327,16 @@ async function runOnce() {
       return route.continue();
     });
 
-    const jobs = await scrapeVlance(page);
-    await pushToBackend(jobs);
+    const rawJobs = await scrapeVlance(page);
+    // Filter: still open, prioritize tightest remaining deadline, and feasible for our tech stack
+    const ranked = rawJobs
+      .map((j) => ({ job: j, deadlineHours: parseDeadlineHours(j.description) }))
+      .filter((x) => x.deadlineHours !== -1 && isLikelyFeasibleTechJob(x.job))
+      .sort((a, b) => a.deadlineHours - b.deadlineHours)
+      .map((x) => x.job);
+
+    console.log(`[LocalAgent] Lọc việc còn hạn sát & phù hợp năng lực: ${ranked.length}/${rawJobs.length} việc đạt chuẩn.`);
+    await pushToBackend(ranked);
   } finally {
     await context.close();
   }

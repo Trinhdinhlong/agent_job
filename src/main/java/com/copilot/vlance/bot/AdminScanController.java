@@ -20,10 +20,13 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * Admin endpoints to trigger scans, import jobs from the Scoped Local Browser Agent,
@@ -35,6 +38,10 @@ import java.util.Optional;
 public class AdminScanController {
 
     private static final int MAX_IMPORT_BATCH = 50;
+
+    private final AtomicBoolean browserAgentAllowed = new AtomicBoolean(false);
+    private final AtomicReference<String> browserPermUpdatedBy = new AtomicReference<>("system");
+    private final AtomicReference<Instant> browserPermUpdatedAt = new AtomicReference<>(Instant.now());
 
     private final JobScanScheduler jobScanScheduler;
     private final PolicyDigestScheduler policyDigestScheduler;
@@ -142,6 +149,28 @@ public class AdminScanController {
                 "telegramSent=" + telegramSent);
 
         return ResponseEntity.ok(Map.of("telegramSent", telegramSent, "loggedToWebChat", true));
+    }
+
+    @org.springframework.web.bind.annotation.GetMapping("/browser-agent/permission")
+    public Map<String, Object> getBrowserAgentPermission() {
+        Map<String, Object> res = new LinkedHashMap<>();
+        res.put("allowed", browserAgentAllowed.get());
+        res.put("updatedBy", browserPermUpdatedBy.get());
+        res.put("updatedAt", browserPermUpdatedAt.get());
+        return res;
+    }
+
+    @PostMapping("/browser-agent/permission")
+    public Map<String, Object> setBrowserAgentPermission(@RequestBody Map<String, Object> body,
+                                                         HttpServletRequest request) {
+        boolean allowed = body != null && Boolean.TRUE.equals(body.get("allowed"));
+        String actor = resolveActor(request);
+        browserAgentAllowed.set(allowed);
+        browserPermUpdatedBy.set(actor);
+        browserPermUpdatedAt.set(Instant.now());
+        auditLogService.record(actor, "BROWSER_AGENT_PERMISSION", "COLLECTOR", "LOCAL_BROWSER",
+                "allowed=" + allowed);
+        return getBrowserAgentPermission();
     }
 
     @PostMapping("/digest-now")
