@@ -1,0 +1,14 @@
+{
+  "name": "vlance-local-browser-agent",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Scoped Local Browser Agent (Playwright) locked strictly to vlance.vn and vn.freelancer.com",
+  "scripts": {
+    "scan": "node agent.mjs --once",
+    "watch": "node agent.mjs --watch"
+  },
+  "dependencies": {
+    "playwright": "^1.50.0"
+  }
+}

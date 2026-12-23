@@ -2,6 +2,7 @@
 target/
 frontend/dist/
 frontend/node_modules/
+local-browser-agent/node_modules/
 *.class
 
 # IDE & OS
