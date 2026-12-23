@@ -8,6 +8,7 @@ import com.copilot.vlance.domain.JobEntity;
 import com.copilot.vlance.domain.JobStatus;
 import com.copilot.vlance.domain.ScanLog;
 import com.copilot.vlance.domain.SearchGoalEntity;
+import com.copilot.vlance.service.AgentChatService;
 import com.copilot.vlance.service.DeliveryWorkspaceService;
 import com.copilot.vlance.service.GoalPlannerService;
 import com.copilot.vlance.service.JobManagementService;
@@ -18,6 +19,7 @@ import com.copilot.vlance.service.TelegramLinkService;
 import com.fasterxml.jackson.databind.JsonNode;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
@@ -40,6 +42,12 @@ public class TelegramUpdateHandler {
     private final KpiSummaryService kpiSummaryService;
     private final TelegramLinkService telegramLinkService;
     private final CopilotProperties properties;
+    private AgentChatService agentChatService;
+
+    @Autowired(required = false)
+    public void setAgentChatService(AgentChatService agentChatService) {
+        this.agentChatService = agentChatService;
+    }
 
     public TelegramUpdateHandler(TelegramApiClient apiClient,
                                  TelegramMessageFormatter formatter,
@@ -104,6 +112,9 @@ public class TelegramUpdateHandler {
 
         TenantContext.setTenantId(resolvedTenant.get());
         try {
+            if (agentChatService != null) {
+                agentChatService.recordMessage("TELEGRAM", "USER", text, null);
+            }
             dispatchAuthorizedMessage(chatId, text);
         } finally {
             TenantContext.clear();

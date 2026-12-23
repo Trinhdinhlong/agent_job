@@ -1,0 +1,54 @@
+package com.copilot.vlance.bot;
+
+import com.copilot.vlance.config.AdminAuthFilter;
+import com.copilot.vlance.domain.AgentMessageEntity;
+import com.copilot.vlance.domain.TelegramLinkEntity;
+import com.copilot.vlance.service.AgentChatService;
+import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+@RestController
+@RequestMapping("/api/admin/chat")
+public class AgentChatController {
+
+    private final AgentChatService chatService;
+
+    public AgentChatController(AgentChatService chatService) {
+        this.chatService = chatService;
+    }
+
+    @GetMapping("/messages")
+    public List<AgentMessageEntity> listMessages(@RequestParam(defaultValue = "80") int limit) {
+        return chatService.listRecentMessages(limit);
+    }
+
+    @PostMapping("/send")
+    public ResponseEntity<AgentChatService.ChatExchange> sendMessage(
+            @RequestBody Map<String, String> body,
+            HttpServletRequest request) {
+        String message = body == null ? "" : body.getOrDefault("message", "");
+        String actor = (String) request.getAttribute(AdminAuthFilter.ATTR_ADMIN_ACTOR);
+        return ResponseEntity.ok(chatService.handleWebMessage(message, actor == null ? "admin" : actor));
+    }
+
+    @GetMapping("/telegram-status")
+    public Map<String, Object> telegramStatus() {
+        return chatService.getTelegramStatus();
+    }
+
+    @PostMapping("/telegram-otp")
+    public Map<String, Object> generateTelegramOtp(HttpServletRequest request) {
+        String actor = (String) request.getAttribute(AdminAuthFilter.ATTR_ADMIN_ACTOR);
+        TelegramLinkEntity link = chatService.generateTelegramOtp(actor == null ? "admin" : actor);
+        Map<String, Object> resp = new LinkedHashMap<>();
+        resp.put("otp", link.getOtpToken());
+        resp.put("command", "/link " + link.getOtpToken());
+        resp.put("expiresAt", link.getExpiresAt());
+        return resp;
+    }
+}

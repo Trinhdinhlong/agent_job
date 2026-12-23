@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { AuthConfig, clearAuth, loadAuth, saveAuth, verifyAuth } from "./api/client";
+import { ChatPage } from "./pages/ChatPage";
 import { JobsPage } from "./pages/JobsPage";
 import { CollectorsPage } from "./pages/CollectorsPage";
 import { GoalPlannerPage } from "./pages/GoalPlannerPage";
@@ -7,9 +8,10 @@ import { PolicyStudioPage } from "./pages/PolicyStudioPage";
 import { AuditLogsPage } from "./pages/AuditLogsPage";
 import { DeliveryPage } from "./pages/DeliveryPage";
 
-type Tab = "jobs" | "collectors" | "goals" | "policy" | "audit" | "delivery";
+type Tab = "chat" | "jobs" | "collectors" | "goals" | "policy" | "audit" | "delivery";
 
 const NAV_ITEMS: { id: Tab; label: string }[] = [
+  { id: "chat", label: "Agent Chat" },
   { id: "jobs", label: "Jobs Triage" },
   { id: "collectors", label: "Collectors & KPI" },
   { id: "goals", label: "Goal Planner" },
@@ -30,7 +32,7 @@ function defaultApiBaseUrl(): string {
 }
 
 export default function App() {
-  const [tab, setTab] = useState<Tab>("jobs");
+  const [tab, setTab] = useState<Tab>("chat");
   const [auth, setAuth] = useState<AuthConfig | null>(() => loadAuth());
 
   const [mode, setMode] = useState<"basic" | "apikey">("basic");
@@ -213,6 +215,7 @@ export default function App() {
       </aside>
 
       <main className="main">
+        {tab === "chat" && <ChatPage />}
         {tab === "jobs" && <JobsPage />}
         {tab === "collectors" && <CollectorsPage />}
         {tab === "goals" && <GoalPlannerPage />}
