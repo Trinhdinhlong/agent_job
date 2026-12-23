@@ -142,6 +142,7 @@ public class TelegramUpdateHandler {
                     /reply &lt;tin khách&gt; hoặc /reply &lt;jobId&gt; | &lt;tin khách&gt; — Phân tích scope-creep &amp; nháp trả lời qua Guard
                     /learn_draft &lt;jobId&gt; | &lt;bản chào giá đã sửa&gt; — Lưu văn phong thật để AI học
                     /start_job &lt;jobId&gt; — Phân rã milestone &amp; khởi tạo workspace SPEC.md / DELIVERY_CHECKLIST.md
+                    /delegate [jobId] — Nhượng quyền máy tính từ xa (chạy tuần tự việc còn dở, không song song)
                     /resume_worker [ghi chú sửa] — Cho phép Local Delivery Worker tiếp tục sau khi bạn xác thực/nghiệm thu
                     /approve_worker — Đồng ý cấp quyền truy cập app/thư mục cho Agent
                     /deny_worker [lý do] — Từ chối quyền (Agent tự tìm hướng giải quyết khác)
@@ -172,6 +173,23 @@ public class TelegramUpdateHandler {
 
         if (text.startsWith("/start_job")) {
             handleStartJobCommand(chatId, text.length() > 10 ? text.substring(10).trim() : "");
+            return;
+        }
+
+        if (text.startsWith("/delegate")) {
+            if (deliveryWorkerControlService == null) {
+                apiClient.sendHtmlMessage(chatId, "Local Delivery Worker chưa sẵn sàng trên máy chủ.", null);
+                return;
+            }
+            String arg = text.length() > 9 ? text.substring(9).trim() : "";
+            Long preferredId = null;
+            if (!arg.isBlank()) {
+                try {
+                    preferredId = Long.parseLong(arg.split("\\s+")[0]);
+                } catch (NumberFormatException ignored) {
+                }
+            }
+            deliveryWorkerControlService.delegateComputer(preferredId == null, preferredId, "telegram:" + chatId);
             return;
         }
 
@@ -323,6 +341,17 @@ public class TelegramUpdateHandler {
             } catch (NumberFormatException ex) {
                 apiClient.sendHtmlMessage(chatId, "❌ ID job không hợp lệ.", null);
             }
+            return;
+        }
+
+        // Natural-language chat on Telegram -> same Gemini AI brain & unified memory as Web UI
+        if (agentChatService != null) {
+            String aiReply = agentChatService.replyForTelegram(text, "telegram:" + chatId);
+            String safeReply = aiReply == null ? "" : aiReply.trim();
+            if (safeReply.length() > 3800) {
+                safeReply = safeReply.substring(0, 3800) + "\n...(xem đầy đủ trên Web UI)";
+            }
+            apiClient.sendHtmlMessage(chatId, formatter.escape(safeReply), null);
         }
     }
 

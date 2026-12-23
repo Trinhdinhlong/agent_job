@@ -117,6 +117,21 @@ public class AgentChatService {
         return new ChatExchange(userMsg, agentMsg);
     }
 
+    /**
+     * Handles natural-language conversation coming from Telegram using the exact same
+     * Gemini AI brain, multi-turn memory, and learned user preferences as the Web UI.
+     */
+    @Transactional
+    public String replyForTelegram(String rawMessage, String actor) {
+        String text = rawMessage == null ? "" : rawMessage.trim();
+        if (text.isBlank()) {
+            return "Bạn cần mình hỗ trợ gì cứ nhắn nhé!";
+        }
+        String reply = handleNaturalWorkChat(text, actor);
+        recordMessage("TELEGRAM", "AGENT", reply, null);
+        return reply;
+    }
+
     public Map<String, Object> getTelegramStatus() {
         CopilotProperties.Telegram tg = properties.getTelegram();
         String token = tg.getBotToken();
