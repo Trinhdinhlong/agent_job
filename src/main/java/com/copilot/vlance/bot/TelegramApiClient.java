@@ -134,10 +134,15 @@ public class TelegramApiClient {
     }
 
     public JsonNode getUpdates(long offset, int timeoutSeconds) {
-        if (!isReady()) {
+        return getUpdatesWithToken(properties.getTelegram().getBotToken(), offset, timeoutSeconds);
+    }
+
+    public JsonNode getUpdatesWithToken(String botToken, long offset, int timeoutSeconds) {
+        if (!properties.getTelegram().isEnabled() || botToken == null || botToken.isBlank()) {
             return objectMapper.createArrayNode();
         }
-        String url = String.format("%s?offset=%d&timeout=%d", apiUrl("getUpdates"), offset, timeoutSeconds);
+        String url = String.format("%s%s/getUpdates?offset=%d&timeout=%d",
+                TELEGRAM_API_BASE, botToken, offset, timeoutSeconds);
         try {
             String response = restClient.get()
                     .uri(url)

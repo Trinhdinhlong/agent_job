@@ -97,6 +97,50 @@ public class TelegramUpdateHandler {
         }
     }
 
+    /**
+     * Handles updates polled directly by a department PM bot (e.g. Hana in the Facebook group or DM).
+     * Each participating specialist + PM replies using their own Telegram bot account & avatar!
+     */
+    public void handleDepartmentBotUpdate(JsonNode update, String department) {
+        if (update == null || !update.has("message") || multiAgentOrchestrator == null) {
+            return;
+        }
+        JsonNode message = update.path("message");
+        if (message.path("from").path("is_bot").asBoolean(false)) {
+            return; // Never respond to other bots
+        }
+        String chatId = message.path("chat").path("id").asText("");
+        String text = message.path("text").asText("").trim();
+        if (chatId.isBlank() || text.isBlank() || !isAuthorizedChat(chatId)) {
+            return;
+        }
+        if (text.startsWith("/start")) {
+            apiClient.sendHtmlMessageForDepartment(department, chatId,
+                    "Dạ chào Sếp! Em là <b>Hana — PM Phòng Facebook</b> cùng đội ngũ <b>Analyst, Content, Growth</b> đã sẵn sàng phân tích và triển khai mảng Facebook cho Sếp ạ.");
+            return;
+        }
+        TenantContext.setTenantId(TenantContext.DEFAULT_TENANT_ID);
+        try {
+            List<Map<String, Object>> turns = multiAgentOrchestrator.sendToRoomOrAgent(
+                    department, "ROOM", text, "telegram:" + chatId, null, false);
+            for (Map<String, Object> turn : turns) {
+                String agentCode = String.valueOf(turn.get("agentCode"));
+                String speaker = String.valueOf(turn.get("speakerName"));
+                String content = String.valueOf(turn.get("content"));
+                if (content.length() > 3600) {
+                    content = content.substring(0, 3600) + "...";
+                }
+                String html = "<b>[" + formatter.escape(speaker) + "]</b>\n"
+                        + formatter.escape(content)
+                        .replaceAll("\\*\\*(.+?)\\*\\*", "<b>$1</b>")
+                        .replaceAll("`([^`]+)`", "<code>$1</code>");
+                apiClient.sendHtmlMessageForAgent(agentCode, department, chatId, html);
+            }
+        } finally {
+            TenantContext.clear();
+        }
+    }
+
     private void handleMessage(JsonNode message) {
         String chatId = message.path("chat").path("id").asText("");
         String text = message.path("text").asText("").trim();
