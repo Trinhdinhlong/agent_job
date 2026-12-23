@@ -40,7 +40,7 @@ services:
       - "${SERVER_PORT:-8080}:8080"
     volumes:
       - policy_backups:/app/data/policy-backups
-      - delivery_workspaces:/app/workspaces
+      - ./workspaces:/app/workspaces
       - ./logs:/app/logs
     environment:
       SPRING_PROFILES_ACTIVE: prod
