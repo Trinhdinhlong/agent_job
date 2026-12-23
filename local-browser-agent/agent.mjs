@@ -27,7 +27,6 @@ const ALLOWED_DOCUMENT_HOSTS = new Set([
 ]);
 
 const VLANCE_URLS = [
-  "https://www.vlance.vn/viec-lam-freelance/it-va-lap-trinh",
   "https://www.vlance.vn/viec-lam-freelance"
 ];
 
@@ -164,30 +163,46 @@ async function scrapeVlance(page) {
 
       await humanScroll(page);
 
+      // Click "IT và Lập trình" category in left sidebar like a real user if visible
+      try {
+        const itLink = page.locator("a", { hasText: /IT và Lập trình/i }).first();
+        if (await itLink.isVisible({ timeout: 2500 })) {
+          console.log("[LocalAgent] Đang bấm chọn danh mục: IT và Lập trình...");
+          await itLink.click();
+          await randomDelay(2000, 3500);
+          await humanScroll(page);
+        }
+      } catch {
+        // Continue with current listing page if sidebar link not clicked
+      }
+
       const rawJobs = await page.evaluate(() => {
         const results = [];
-        const links = Array.from(document.querySelectorAll('a[href*="/du-an/"], a[href*="/viec-lam/"]'));
+        const links = Array.from(document.querySelectorAll('a[href*="/du-an/"], a[href*="/viec-lam/"], a[href*="/viec-lam-"]'));
         const seen = new Set();
 
         for (const a of links) {
           const href = a.getAttribute("href") || "";
           const title = (a.textContent || "").trim().replace(/\s+/g, " ");
-          if (!title || title.length < 10 || seen.has(href)) continue;
+          if (!title || title.length < 12 || seen.has(href)) continue;
+          if (/viec-lam-freelance\/?$/i.test(href) || /dang-du-an|nang-cap|huong-dan/i.test(href)) continue;
           seen.add(href);
 
           const fullUrl = href.startsWith("http") ? href : `https://www.vlance.vn${href.startsWith("/") ? "" : "/"}${href}`;
           const card = a.closest("div.job-item, div.fr-item, article, li, div.row, div") || a.parentElement;
           const cardText = (card?.innerText || "").replace(/\s+/g, " ").trim();
 
+          const idMatch = cardText.match(/ID:\s*(\d{4,10})/i);
           const budgetMatch = cardText.match(/([\d.,]+\s*(?:đ|vnđ|vnd|triệu|tr)(?:\s*-\s*[\d.,]+\s*(?:đ|vnđ|vnd|triệu|tr))?)/i);
           const budgetRaw = budgetMatch ? budgetMatch[1].trim() : "Thỏa thuận";
 
-          const skills = Array.from(card?.querySelectorAll("a[href*='ky-nang'], span.tag, a.tag, span.badge") || [])
+          const skills = Array.from(card?.querySelectorAll("a[href*='ky-nang'], span.tag, a.tag, span.badge, a[href*='linh-vuc']") || [])
             .map((el) => (el.textContent || "").trim())
             .filter((s) => s.length > 0 && s.length <= 32)
             .slice(0, 8);
 
           results.push({
+            externalIdHint: idMatch ? `vlance:${idMatch[1]}` : null,
             title,
             url: fullUrl,
             budgetRaw,
@@ -199,7 +214,7 @@ async function scrapeVlance(page) {
       });
 
       for (const item of rawJobs) {
-        const extId = extractExternalId(item.url, item.title);
+        const extId = item.externalIdHint || extractExternalId(item.url, item.title);
         if (!collected.has(extId)) {
           collected.set(extId, {
             source: "VLANCE",
