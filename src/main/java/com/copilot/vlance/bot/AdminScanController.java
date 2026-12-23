@@ -1,9 +1,11 @@
 package com.copilot.vlance.bot;
 
 import com.copilot.vlance.config.AdminAuthFilter;
+import com.copilot.vlance.config.CopilotProperties;
 import com.copilot.vlance.domain.JobSource;
 import com.copilot.vlance.scheduler.JobScanScheduler;
 import com.copilot.vlance.scheduler.PolicyDigestScheduler;
+import com.copilot.vlance.service.AgentChatService;
 import com.copilot.vlance.service.AuditLogService;
 import com.copilot.vlance.service.JobDto;
 import com.copilot.vlance.service.JobPipelineService;
@@ -21,9 +23,11 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 /**
  * Admin endpoints to trigger scans, import jobs from the Scoped Local Browser Agent,
+ * notify the human operator via Telegram when manual verification is required,
  * and run the weekly policy digest on demand.
  */
 @RestController
@@ -36,15 +40,24 @@ public class AdminScanController {
     private final PolicyDigestScheduler policyDigestScheduler;
     private final JobWorkflowService jobWorkflowService;
     private final AuditLogService auditLogService;
+    private final TelegramApiClient telegramApiClient;
+    private final AgentChatService agentChatService;
+    private final CopilotProperties properties;
 
     public AdminScanController(JobScanScheduler jobScanScheduler,
                                PolicyDigestScheduler policyDigestScheduler,
                                JobWorkflowService jobWorkflowService,
-                               AuditLogService auditLogService) {
+                               AuditLogService auditLogService,
+                               TelegramApiClient telegramApiClient,
+                               AgentChatService agentChatService,
+                               CopilotProperties properties) {
         this.jobScanScheduler = jobScanScheduler;
         this.policyDigestScheduler = policyDigestScheduler;
         this.jobWorkflowService = jobWorkflowService;
         this.auditLogService = auditLogService;
+        this.telegramApiClient = telegramApiClient;
+        this.agentChatService = agentChatService;
+        this.properties = properties;
     }
 
     @PostMapping("/scan-now")
@@ -108,6 +121,27 @@ public class AdminScanController {
         summary.put("drafted", drafted);
         summary.put("notified", notified);
         return ResponseEntity.ok(summary);
+    }
+
+    @PostMapping("/ops/notify-human")
+    public ResponseEntity<Map<String, Object>> notifyHuman(@RequestBody Map<String, String> body,
+                                                           HttpServletRequest request) {
+        String message = body == null ? "" : body.getOrDefault("message", "").trim();
+        if (message.isBlank()) {
+            message = "Trình duyệt cần bạn xác minh thủ công trên màn hình máy tính trước khi tiếp tục.";
+        }
+        String chatId = properties.getTelegram().getChatId();
+        boolean telegramSent = false;
+        if (telegramApiClient.isReady() && chatId != null && !chatId.isBlank() && !"0".equals(chatId.trim())) {
+            String safeHtml = message.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
+            Optional<Long> msgId = telegramApiClient.sendHtmlMessage(chatId, safeHtml, null);
+            telegramSent = msgId.isPresent();
+        }
+        agentChatService.recordMessage("TELEGRAM", "AGENT", message, null);
+        auditLogService.record(resolveActor(request), "HUMAN_VERIFICATION_REQUIRED", "COLLECTOR", "LOCAL_BROWSER",
+                "telegramSent=" + telegramSent);
+
+        return ResponseEntity.ok(Map.of("telegramSent", telegramSent, "loggedToWebChat", true));
     }
 
     @PostMapping("/digest-now")

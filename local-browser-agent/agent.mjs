@@ -1,16 +1,23 @@
 import { chromium } from "playwright";
+import path from "node:path";
+import readline from "node:readline";
+import { fileURLToPath } from "node:url";
 
 /**
  * Scoped Local Browser Agent (Human-in-the-Loop)
  * ----------------------------------------------
  * Security & Scope Guardrails:
- * 1. HARD DOMAIN ALLOWLIST: Navigates ONLY within `vlance.vn` and `vn.freelancer.com`.
- *    Any navigation to other domains is aborted at the Playwright network layer.
+ * 1. HARD DOMAIN ALLOWLIST: Main-frame navigation is locked ONLY to `vlance.vn` and `vn.freelancer.com`.
  * 2. STRICTLY READ-ONLY: Never submits bids, never clicks payment/send buttons, never edits profiles.
- * 3. CAPTCHA / ANTI-BOT STOP: If a CAPTCHA or "Verify you are human" challenge appears,
- *    stops immediately and notifies the user (NEVER attempts to solve or bypass).
- * 4. ISOLATED CONTEXT: Never touches Windows desktop apps, local files, or user's personal Chrome tabs.
+ * 3. HUMAN-IN-THE-LOOP ON VERIFICATION: If a CAPTCHA / anti-bot screen appears, the agent STOPS immediately,
+ *    notifies you on Telegram & Web Chat, and waits for YOU to complete verification manually in the visible
+ *    Chrome window and press Enter to resume (NEVER attempts to solve or bypass challenges).
+ * 4. ISOLATED PROFILE: Uses a dedicated `.chrome-profile` folder inside `local-browser-agent/`,
+ *    never touching your personal Chrome tabs, Zalo, Gmail, or local files.
  */
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const PROFILE_DIR = path.join(__dirname, ".chrome-profile");
 
 const ALLOWED_DOCUMENT_HOSTS = new Set([
   "vlance.vn",
@@ -38,8 +45,44 @@ function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
 }
 
-function randomDelay(minMs = 1500, maxMs = 3800) {
+function randomDelay(minMs = 1500, maxMs = 3500) {
   return sleep(Math.floor(minMs + Math.random() * (maxMs - minMs)));
+}
+
+function buildAuthHeaders() {
+  const headers = { "Content-Type": "application/json" };
+  if (ADMIN_API_KEY) {
+    headers["X-Admin-Key"] = ADMIN_API_KEY;
+  } else {
+    headers["Authorization"] = "Basic " + Buffer.from(`${ADMIN_USERNAME}:${ADMIN_PASSWORD}`).toString("base64");
+  }
+  return headers;
+}
+
+async function notifyHumanOnTelegram(message) {
+  try {
+    const resp = await fetch(`${BACKEND_URL}/api/admin/ops/notify-human`, {
+      method: "POST",
+      headers: buildAuthHeaders(),
+      body: JSON.stringify({ message })
+    });
+    if (resp.ok) {
+      const data = await resp.json();
+      console.log(`[LocalAgent] Đã gửi thông báo cho bạn (Telegram=${data.telegramSent}, WebChat=${data.loggedToWebChat}).`);
+    }
+  } catch (err) {
+    console.warn("[LocalAgent] Không gửi được thông báo tới Backend:", err.message);
+  }
+}
+
+function waitForHumanEnter(promptText) {
+  return new Promise((resolve) => {
+    const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+    rl.question(promptText, () => {
+      rl.close();
+      resolve();
+    });
+  });
 }
 
 function parseVndMin(raw) {
@@ -64,22 +107,27 @@ function extractExternalId(url, title) {
 }
 
 async function detectChallenge(page) {
-  const bodyText = await page.evaluate(() => (document.body?.innerText || "").slice(0, 2000).toLowerCase());
-  const markers = [
-    "verify you are human",
-    "checking your browser",
-    "just a moment...",
-    "cf-turnstile",
-    "g-recaptcha",
-    "hcaptcha"
-  ];
-  return markers.some((m) => bodyText.includes(m));
+  try {
+    const bodyText = await page.evaluate(() => (document.body?.innerText || "").slice(0, 2000).toLowerCase());
+    const markers = [
+      "verify you are human",
+      "checking your browser",
+      "just a moment",
+      "cf-turnstile",
+      "g-recaptcha",
+      "hcaptcha",
+      "xác minh bạn là con người"
+    ];
+    return markers.some((m) => bodyText.includes(m));
+  } catch {
+    return false;
+  }
 }
 
 async function humanScroll(page) {
   for (let i = 0; i < 4; i++) {
     await page.mouse.wheel(0, 420 + Math.floor(Math.random() * 250));
-    await sleep(600 + Math.floor(Math.random() * 500));
+    await sleep(600 + Math.floor(Math.random() * 450));
   }
 }
 
@@ -90,16 +138,28 @@ async function scrapeVlance(page) {
     console.log(`[LocalAgent] Đang mở (chỉ đọc): ${url}`);
     try {
       const resp = await page.goto(url, { waitUntil: "domcontentloaded", timeout: 25000 });
-      await randomDelay(1800, 3200);
+      await randomDelay(1500, 2800);
 
-      if (await detectChallenge(page)) {
-        console.warn("[LocalAgent] PHÁT HIỆN XÁC MINH NGƯỜI THẬT (CAPTCHA/Cloudflare) — tự dừng an toàn, không vượt tường lửa.");
-        return { jobs: Array.from(collected.values()), blockedByChallenge: true };
-      }
+      const needsHuman = (resp && resp.status() === 403) || (await detectChallenge(page));
+      if (needsHuman) {
+        const alertMsg =
+          `[Cần xác minh thủ công] vLance yêu cầu xác minh người thật tại ${url}. ` +
+          `Agent đã tạm dừng — hãy hoàn tất xác minh trên cửa sổ Chrome rồi quay lại terminal nhấn Enter để tiếp tục đọc việc.`;
+        console.warn("[LocalAgent] " + alertMsg);
+        await notifyHumanOnTelegram(alertMsg);
 
-      if (resp && resp.status() >= 400) {
-        console.warn(`[LocalAgent] Trang trả HTTP ${resp.status()} tại ${url}`);
-        continue;
+        if (HEADLESS || !process.stdin.isTTY) {
+          console.log("[LocalAgent] Đang chạy nền không tương tác -> dừng an toàn chờ bạn chạy lại ở chế độ có cửa sổ.");
+          return Array.from(collected.values());
+        }
+
+        await waitForHumanEnter("\n>>> Sau khi bạn xác minh xong trên cửa sổ Chrome và thấy danh sách việc vLance, nhấn ENTER để Agent đọc tiếp: ");
+        await randomDelay(1000, 1800);
+
+        if (await detectChallenge(page)) {
+          console.warn("[LocalAgent] Trang vẫn còn màn hình xác minh -> dừng an toàn.");
+          return Array.from(collected.values());
+        }
       }
 
       await humanScroll(page);
@@ -160,10 +220,10 @@ async function scrapeVlance(page) {
     } catch (err) {
       console.warn(`[LocalAgent] Lỗi đọc ${url}: ${err.message}`);
     }
-    await randomDelay(2000, 4000);
+    await randomDelay(1800, 3200);
   }
 
-  return { jobs: Array.from(collected.values()).slice(0, 25), blockedByChallenge: false };
+  return Array.from(collected.values()).slice(0, 25);
 }
 
 async function pushToBackend(jobs) {
@@ -172,16 +232,9 @@ async function pushToBackend(jobs) {
     return;
   }
 
-  const headers = { "Content-Type": "application/json" };
-  if (ADMIN_API_KEY) {
-    headers["X-Admin-Key"] = ADMIN_API_KEY;
-  } else {
-    headers["Authorization"] = "Basic " + Buffer.from(`${ADMIN_USERNAME}:${ADMIN_PASSWORD}`).toString("base64");
-  }
-
   const resp = await fetch(`${BACKEND_URL}/api/admin/jobs/import`, {
     method: "POST",
-    headers,
+    headers: buildAuthHeaders(),
     body: JSON.stringify(jobs)
   });
 
@@ -194,19 +247,16 @@ async function pushToBackend(jobs) {
 }
 
 async function runOnce() {
-  console.log(`[LocalAgent] Khởi chạy trình duyệt khóa phạm vi (chỉ vlance.vn & vn.freelancer.com) | headless=${HEADLESS}`);
-  const browser = await chromium.launch({
+  console.log(`[LocalAgent] Khởi chạy Chrome riêng khóa 2 domain (vlance.vn & vn.freelancer.com) | profile=${PROFILE_DIR}`);
+  const context = await chromium.launchPersistentContext(PROFILE_DIR, {
     channel: "chrome",
     headless: HEADLESS,
-    args: ["--disable-blink-features=AutomationControlled"]
+    locale: "vi-VN",
+    viewport: { width: 1280, height: 820 }
   });
 
   try {
-    const context = await browser.newContext({
-      locale: "vi-VN",
-      viewport: { width: 1280, height: 820 }
-    });
-    const page = await context.newPage();
+    const page = context.pages()[0] || (await context.newPage());
 
     // HARD DOMAIN SANDBOX: Block top-level navigation outside allowed freelancer platforms
     await page.route("**/*", (route) => {
@@ -225,15 +275,10 @@ async function runOnce() {
       return route.continue();
     });
 
-    const { jobs, blockedByChallenge } = await scrapeVlance(page);
-    if (blockedByChallenge) {
-      console.log("[LocalAgent] Đã dừng an toàn do gặp CAPTCHA. Hãy mở Chrome cá nhân để xác minh nếu cần.");
-      return;
-    }
-
+    const jobs = await scrapeVlance(page);
     await pushToBackend(jobs);
   } finally {
-    await browser.close();
+    await context.close();
   }
 }
 
