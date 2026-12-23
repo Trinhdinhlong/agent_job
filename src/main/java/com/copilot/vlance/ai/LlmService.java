@@ -17,5 +17,9 @@ public interface LlmService {
 
     DeliveryPlanResult generateDeliveryPlan(JobEntity job, String skillProfileSummary);
 
+    default String chat(String systemPrompt, String userMessage) {
+        return "";
+    }
+
     String providerName();
 }

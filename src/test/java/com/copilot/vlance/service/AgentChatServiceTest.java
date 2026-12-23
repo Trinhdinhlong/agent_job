@@ -15,7 +15,7 @@ class AgentChatServiceTest {
     private AgentChatService chatService;
 
     @Test
-    void helpAndKpiCommands_saveUserAndAgentMessages() {
+    void helpKpiAndNaturalConversation_workProperly() {
         var help = chatService.handleWebMessage("/help", "admin");
         assertEquals("WEB", help.userMessage().getChannel());
         assertEquals("USER", help.userMessage().getSender());
@@ -23,10 +23,14 @@ class AgentChatServiceTest {
         assertTrue(help.agentMessage().getContent().contains("/kpi"));
 
         var kpi = chatService.handleWebMessage("/kpi", "admin");
-        assertTrue(kpi.agentMessage().getContent().contains("KPI 7 ngày"));
+        assertTrue(kpi.agentMessage().getContent().contains("Chỉ số 7 ngày"));
+
+        var greeting = chatService.handleWebMessage("Bạn có thể làm gì", "admin");
+        assertTrue(greeting.agentMessage().getContent().contains("Trợ lý Freelance"));
+        assertFalse(greeting.agentMessage().getContent().contains("CLARIFICATION"));
 
         var history = chatService.listRecentMessages(20);
-        assertTrue(history.size() >= 4);
+        assertTrue(history.size() >= 6);
     }
 
     @Test

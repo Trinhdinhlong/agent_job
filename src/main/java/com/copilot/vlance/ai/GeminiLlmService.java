@@ -111,6 +111,13 @@ public class GeminiLlmService implements LlmService {
     }
 
     @Override
+    public String chat(String systemPrompt, String userMessage) {
+        Map<String, Object> generationConfig = new LinkedHashMap<>();
+        generationConfig.put("temperature", 0.5);
+        return callGemini(systemPrompt, userMessage, generationConfig).trim();
+    }
+
+    @Override
     public String providerName() {
         return "gemini";
     }

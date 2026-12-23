@@ -100,6 +100,16 @@ public class LlmServiceRouter implements LlmService {
     }
 
     @Override
+    public String chat(String systemPrompt, String userMessage) {
+        LlmService delegate = resolve();
+        String model = budgetGuard.selectModelForTask("CHAT");
+        int inputTokens = budgetGuard.estimateTokens(systemPrompt + " " + userMessage);
+        return metered(null, "CHAT", delegate.providerName(), model, inputTokens,
+                () -> delegate.chat(systemPrompt, userMessage),
+                budgetGuard::estimateTokens);
+    }
+
+    @Override
     public String providerName() {
         return resolve().providerName();
     }

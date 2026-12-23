@@ -97,6 +97,11 @@ public class OpenAiCompatibleLlmService implements LlmService {
     }
 
     @Override
+    public String chat(String systemPrompt, String userMessage) {
+        return callChatCompletion(systemPrompt, userMessage, false).trim();
+    }
+
+    @Override
     public String providerName() {
         String configured = properties.getLlm().getProvider();
         return configured == null ? "openai" : configured.toLowerCase(Locale.ROOT);
