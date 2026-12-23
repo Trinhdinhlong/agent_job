@@ -472,6 +472,10 @@ public class AgentChatService {
         return sb.toString().trim();
     }
 
+    public String getTopJobsSummaryText() {
+        return buildTopJobsText();
+    }
+
     private String buildTopJobsText() {
         List<JobEntity> jobs = managementService.getTopRecommendedJobs();
         if (jobs.isEmpty()) {

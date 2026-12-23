@@ -45,6 +45,12 @@ public class TelegramUpdateHandler {
     private final CopilotProperties properties;
     private AgentChatService agentChatService;
     private DeliveryWorkerControlService deliveryWorkerControlService;
+    private com.copilot.vlance.service.MultiAgentOrchestratorService multiAgentOrchestrator;
+
+    @Autowired(required = false)
+    public void setMultiAgentOrchestrator(com.copilot.vlance.service.MultiAgentOrchestratorService orchestrator) {
+        this.multiAgentOrchestrator = orchestrator;
+    }
 
     @Autowired(required = false)
     public void setAgentChatService(AgentChatService agentChatService) {
@@ -344,8 +350,9 @@ public class TelegramUpdateHandler {
             return;
         }
 
-        // Natural-language chat on Telegram -> same Gemini AI brain & unified memory as Web UI
+        // Natural-language chat on Telegram -> same Gemini AI brain & department bot token (Roxy vs Hana)
         if (agentChatService != null) {
+            String dept = multiAgentOrchestrator != null ? multiAgentOrchestrator.detectDepartmentForText(text) : "FREELANCE";
             String aiReply = agentChatService.replyForTelegram(text, "telegram:" + chatId);
             String safeReply = aiReply == null ? "" : aiReply.trim();
             if (safeReply.length() > 3800) {
@@ -354,7 +361,7 @@ public class TelegramUpdateHandler {
             String formattedHtml = formatter.escape(safeReply)
                     .replaceAll("\\*\\*(.+?)\\*\\*", "<b>$1</b>")
                     .replaceAll("`([^`]+)`", "<code>$1</code>");
-            apiClient.sendHtmlMessage(chatId, formattedHtml, null);
+            apiClient.sendHtmlMessageForDepartment(dept, chatId, formattedHtml);
         }
     }
 
@@ -463,12 +470,19 @@ public class TelegramUpdateHandler {
 
     private boolean isAuthorizedChat(String incomingChatId) {
         String configuredChatId = properties.getTelegram().getChatId();
-        if (configuredChatId == null || configuredChatId.isBlank()) {
+        String configuredGroupId = properties.getTelegram().getGroupChatId();
+        if ((configuredChatId == null || configuredChatId.isBlank())
+                && (configuredGroupId == null || configuredGroupId.isBlank())) {
             return true;
         }
-        boolean authorized = configuredChatId.trim().equals(incomingChatId.trim());
+        String incoming = incomingChatId == null ? "" : incomingChatId.trim();
+        boolean matchPersonal = configuredChatId != null && !configuredChatId.isBlank()
+                && configuredChatId.trim().equals(incoming);
+        boolean matchGroup = configuredGroupId != null && !configuredGroupId.isBlank()
+                && configuredGroupId.trim().equals(incoming);
+        boolean authorized = matchPersonal || matchGroup;
         if (!authorized) {
-            log.warn("[Telegram] Dropped unauthorized request from chatId={} (allowedChatId mismatch)", incomingChatId);
+            log.warn("[Telegram] Dropped unauthorized request from chatId={} (allowedChatId/groupChatId mismatch)", incomingChatId);
         }
         return authorized;
     }

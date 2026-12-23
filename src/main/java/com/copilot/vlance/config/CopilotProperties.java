@@ -415,9 +415,27 @@ public class CopilotProperties {
         private boolean enabled = false;
         private String mode = "polling";
         private String botToken = "";
+        private String hanaBotToken = "";
         private String chatId = "";
+        private String groupChatId = "";
         private String webhookSecret = "";
         private long pollingIntervalMs = 3_000L;
+
+        public String getHanaBotToken() {
+            return hanaBotToken;
+        }
+
+        public void setHanaBotToken(String hanaBotToken) {
+            this.hanaBotToken = hanaBotToken;
+        }
+
+        public String getGroupChatId() {
+            return groupChatId;
+        }
+
+        public void setGroupChatId(String groupChatId) {
+            this.groupChatId = groupChatId;
+        }
 
         public boolean isEnabled() {
             return enabled;

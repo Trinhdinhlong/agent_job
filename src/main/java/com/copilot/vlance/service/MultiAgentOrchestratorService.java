@@ -1,11 +1,15 @@
 package com.copilot.vlance.service;
 
 import com.copilot.vlance.ai.LlmService;
+import com.copilot.vlance.bot.TelegramApiClient;
+import com.copilot.vlance.bot.TelegramMessageFormatter;
+import com.copilot.vlance.config.CopilotProperties;
 import com.copilot.vlance.config.LogMasker;
 import com.copilot.vlance.config.SkillProfileProperties;
 import com.copilot.vlance.config.TenantContext;
 import com.copilot.vlance.domain.AgentMemoryEntity;
 import com.copilot.vlance.repository.AgentMemoryRepository;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -125,6 +129,18 @@ public class MultiAgentOrchestratorService {
     private final LlmService llmService;
     private final SkillProfileProperties skillProfile;
     private final AuditLogService auditLogService;
+    private TelegramApiClient telegramApiClient;
+    private TelegramMessageFormatter telegramFormatter;
+    private CopilotProperties properties;
+
+    @Autowired(required = false)
+    public void setTelegramBeans(TelegramApiClient telegramApiClient,
+                                 TelegramMessageFormatter telegramFormatter,
+                                 CopilotProperties properties) {
+        this.telegramApiClient = telegramApiClient;
+        this.telegramFormatter = telegramFormatter;
+        this.properties = properties;
+    }
 
     public MultiAgentOrchestratorService(AgentMemoryRepository memoryRepository,
                                          LlmService llmService,
@@ -156,6 +172,155 @@ public class MultiAgentOrchestratorService {
         org.put("FREELANCE", Map.of("pm", "Roxy (roxy_pm)", "members", freelanceTeam));
         org.put("FACEBOOK", Map.of("pm", "Hana (fb_pm)", "members", facebookTeam));
         return org;
+    }
+
+    public String detectDepartmentForText(String rawText) {
+        return detectDepartment(rawText == null ? "" : rawText.toLowerCase(Locale.ROOT));
+    }
+
+    public List<Map<String, Object>> listRoomMessages(String department, String agentCode) {
+        Long tenantId = TenantContext.currentTenantId();
+        String dept = "FACEBOOK".equalsIgnoreCase(department) ? "FACEBOOK" : "FREELANCE";
+        boolean isRoom = agentCode == null || agentCode.isBlank() || "ROOM".equalsIgnoreCase(agentCode);
+
+        List<AgentMemoryEntity> rows = isRoom
+                ? memoryRepository.findTop80ByTenantIdAndDepartmentOrderByCreatedAtDesc(tenantId, dept)
+                : memoryRepository.findTop80ByTenantIdAndDepartmentAndAgentCodeOrderByCreatedAtDesc(tenantId, dept, agentCode.trim());
+
+        List<AgentMemoryEntity> ordered = new ArrayList<>(rows);
+        Collections.reverse(ordered);
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (AgentMemoryEntity r : ordered) {
+            if ("HANDOFF".equalsIgnoreCase(r.getMemoryType())) continue;
+            AgentProfile prof = REGISTRY.get(r.getAgentCode());
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("id", r.getId());
+            m.put("department", r.getDepartment());
+            m.put("agentCode", r.getAgentCode());
+            m.put("speakerName", "USER".equalsIgnoreCase(r.getSender())
+                    ? "Sếp"
+                    : (prof != null ? prof.displayName() : r.getAgentCode()));
+            m.put("sender", r.getSender());
+            m.put("memoryType", r.getMemoryType());
+            m.put("content", r.getContent());
+            m.put("createdAt", r.getCreatedAt());
+            out.add(m);
+        }
+        return out;
+    }
+
+    /**
+     * Explicit Department Room or 1-on-1 Direct Agent chat from Web UI.
+     * - Direct (`agentCode` specified): talks strictly 1-on-1 with that agent in its isolated memory.
+     * - Room (`agentCode == ROOM` or blank): runs specialist + PM synthesis in sequence inside that department,
+     *   and optionally mirrors turns to `TELEGRAM_GROUP_CHAT_ID` using that department's dedicated bot (Roxy / Hana).
+     */
+    @Transactional
+    public List<Map<String, Object>> sendToRoomOrAgent(String department,
+                                                       String agentCode,
+                                                       String rawText,
+                                                       String actor,
+                                                       String topJobsSummary,
+                                                       boolean mirrorToTelegramGroup) {
+        String text = rawText == null ? "" : rawText.trim();
+        if (text.isBlank()) {
+            throw new IllegalArgumentException("Tin nhắn không được để trống");
+        }
+        String lower = text.toLowerCase(Locale.ROOT);
+        Long tenantId = TenantContext.currentTenantId();
+        String dept = "FACEBOOK".equalsIgnoreCase(department) ? "FACEBOOK" : "FREELANCE";
+        boolean isRoom = agentCode == null || agentCode.isBlank() || "ROOM".equalsIgnoreCase(agentCode);
+
+        List<Map<String, Object>> createdTurns = new ArrayList<>();
+        String jobsCtx = "FREELANCE".equals(dept) ? topJobsSummary : null;
+
+        if (!isRoom) {
+            AgentProfile target = REGISTRY.getOrDefault(agentCode.trim(),
+                    REGISTRY.get("FACEBOOK".equals(dept) ? "fb_pm" : "roxy_pm"));
+            if (isRememberCommand(lower)) {
+                saveMemory(tenantId, target.department(), target.code(), "LEARNED_RULE", "USER", text);
+                auditLogService.record(actor, "AGENT_LEARNED_RULE", target.code(), target.department(), "Saved direct rule");
+            }
+            saveMemory(tenantId, target.department(), target.code(), "CONVERSATION", "USER", text);
+            String reply = callSingleAgent(tenantId, target, text, jobsCtx, "");
+            AgentMemoryEntity saved = saveMemoryAndReturn(tenantId, target.department(), target.code(), "CONVERSATION", "AGENT", reply);
+            createdTurns.add(toTurnMap(saved, target));
+            return createdTurns;
+        }
+
+        // Department Group Room: PM coordinates specialist -> PM synthesizes
+        String pmCode = "FACEBOOK".equals(dept) ? "fb_pm" : "roxy_pm";
+        AgentProfile pm = REGISTRY.get(pmCode);
+        AgentProfile specialist = detectSpecialist(dept, lower);
+
+        if (isRememberCommand(lower)) {
+            saveMemory(tenantId, dept, pm.code(), "LEARNED_RULE", "USER", text);
+            auditLogService.record(actor, "AGENT_LEARNED_RULE", pm.code(), dept, "Saved room rule");
+        }
+        saveMemory(tenantId, dept, pm.code(), "CONVERSATION", "USER", text);
+
+        String specialistReply = "";
+        if (!specialist.code().equals(pm.code())) {
+            specialistReply = callSingleAgent(tenantId, specialist, text, jobsCtx, "");
+            AgentMemoryEntity spSaved = saveMemoryAndReturn(tenantId, dept, specialist.code(), "CONVERSATION", "AGENT", specialistReply);
+            createdTurns.add(toTurnMap(spSaved, specialist));
+            if (mirrorToTelegramGroup) {
+                mirrorTurnToGroup(dept, specialist.displayName(), specialistReply);
+            }
+        }
+
+        String pmReply = callSingleAgent(tenantId, pm, text, jobsCtx, specialistReply);
+        AgentMemoryEntity pmSaved = saveMemoryAndReturn(tenantId, dept, pm.code(), "CONVERSATION", "AGENT", pmReply);
+        createdTurns.add(toTurnMap(pmSaved, pm));
+        if (mirrorToTelegramGroup) {
+            mirrorTurnToGroup(dept, pm.displayName(), pmReply);
+        }
+
+        return createdTurns;
+    }
+
+    private boolean isRememberCommand(String lower) {
+        return lower.startsWith("ghi nhớ") || lower.startsWith("lưu ý")
+                || lower.startsWith("từ giờ") || lower.contains("nhớ cho") || lower.contains("ghi nhớ:")
+                || lower.contains("tôi không làm") || lower.contains("mình không làm") || lower.startsWith("ưu tiên");
+    }
+
+    private void mirrorTurnToGroup(String department, String speakerName, String content) {
+        if (telegramApiClient == null || telegramFormatter == null || properties == null) return;
+        String groupId = properties.getTelegram().getGroupChatId();
+        if (groupId == null || groupId.isBlank()) return;
+        String safe = content == null ? "" : content.trim();
+        if (safe.length() > 3500) safe = safe.substring(0, 3500) + "...";
+        String html = "<b>[" + telegramFormatter.escape(speakerName) + "]</b>\n"
+                + telegramFormatter.escape(safe)
+                .replaceAll("\\*\\*(.+?)\\*\\*", "<b>$1</b>")
+                .replaceAll("`([^`]+)`", "<code>$1</code>");
+        telegramApiClient.sendHtmlMessageForDepartment(department, groupId, html);
+    }
+
+    private Map<String, Object> toTurnMap(AgentMemoryEntity r, AgentProfile prof) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("id", r.getId());
+        m.put("department", r.getDepartment());
+        m.put("agentCode", r.getAgentCode());
+        m.put("speakerName", prof != null ? prof.displayName() : r.getAgentCode());
+        m.put("sender", r.getSender());
+        m.put("memoryType", r.getMemoryType());
+        m.put("content", r.getContent());
+        m.put("createdAt", r.getCreatedAt());
+        return m;
+    }
+
+    private AgentMemoryEntity saveMemoryAndReturn(Long tenantId, String department, String agentCode,
+                                                  String memoryType, String sender, String content) {
+        AgentMemoryEntity e = new AgentMemoryEntity();
+        e.setTenantId(tenantId == null ? 1L : tenantId);
+        e.setDepartment(department);
+        e.setAgentCode(agentCode);
+        e.setMemoryType(memoryType);
+        e.setSender(sender);
+        e.setContent(LogMasker.mask(content == null ? "" : content));
+        return memoryRepository.save(e);
     }
 
     /**

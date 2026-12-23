@@ -31,6 +31,27 @@ public class AgentChatController {
         return orchestratorService.getOrganizationStructure();
     }
 
+    @GetMapping("/room-messages")
+    public List<Map<String, Object>> listRoomMessages(
+            @RequestParam(defaultValue = "FREELANCE") String department,
+            @RequestParam(defaultValue = "ROOM") String agentCode) {
+        return orchestratorService.listRoomMessages(department, agentCode);
+    }
+
+    @PostMapping("/room-send")
+    public ResponseEntity<List<Map<String, Object>>> sendRoomMessage(
+            @RequestBody Map<String, Object> body,
+            HttpServletRequest request) {
+        String department = body == null || body.get("department") == null ? "FREELANCE" : String.valueOf(body.get("department"));
+        String agentCode = body == null || body.get("agentCode") == null ? "ROOM" : String.valueOf(body.get("agentCode"));
+        String message = body == null || body.get("message") == null ? "" : String.valueOf(body.get("message"));
+        boolean mirror = body != null && Boolean.TRUE.equals(body.get("mirrorToGroup"));
+        String actor = (String) request.getAttribute(AdminAuthFilter.ATTR_ADMIN_ACTOR);
+        String topJobs = "FREELANCE".equalsIgnoreCase(department) ? chatService.getTopJobsSummaryText() : null;
+        return ResponseEntity.ok(orchestratorService.sendToRoomOrAgent(
+                department, agentCode, message, actor == null ? "admin" : actor, topJobs, mirror));
+    }
+
     @GetMapping("/messages")
     public List<AgentMessageEntity> listMessages(@RequestParam(defaultValue = "80") int limit) {
         return chatService.listRecentMessages(limit);

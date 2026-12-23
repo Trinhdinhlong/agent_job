@@ -42,8 +42,28 @@ public class TelegramApiClient {
     }
 
     public Optional<Long> sendHtmlMessage(String chatId, String htmlText, List<List<Map<String, String>>> inlineKeyboard) {
-        if (!isReady() || chatId == null || chatId.isBlank()) {
-            log.debug("[Telegram] Skipping sendHtmlMessage because Telegram is disabled or chatId is missing.");
+        return sendHtmlMessageWithToken(properties.getTelegram().getBotToken(), chatId, htmlText, inlineKeyboard);
+    }
+
+    /**
+     * Sends a message using the department's dedicated bot token (Roxy for FREELANCE, Hana for FACEBOOK).
+     * Falls back cleanly to the primary bot token if Hana's dedicated token is not configured yet.
+     */
+    public Optional<Long> sendHtmlMessageForDepartment(String department, String chatId, String htmlText) {
+        CopilotProperties.Telegram cfg = properties.getTelegram();
+        String token = cfg.getBotToken();
+        if ("FACEBOOK".equalsIgnoreCase(department)
+                && cfg.getHanaBotToken() != null && !cfg.getHanaBotToken().isBlank()) {
+            token = cfg.getHanaBotToken();
+        }
+        return sendHtmlMessageWithToken(token, chatId, htmlText, null);
+    }
+
+    public Optional<Long> sendHtmlMessageWithToken(String botToken, String chatId, String htmlText,
+                                                   List<List<Map<String, String>>> inlineKeyboard) {
+        if (!properties.getTelegram().isEnabled() || botToken == null || botToken.isBlank()
+                || chatId == null || chatId.isBlank()) {
+            log.debug("[Telegram] Skipping sendHtmlMessage because Telegram is disabled or token/chatId is missing.");
             return Optional.empty();
         }
 
@@ -56,10 +76,11 @@ public class TelegramApiClient {
             payload.put("reply_markup", Map.of("inline_keyboard", inlineKeyboard));
         }
 
+        String endpoint = TELEGRAM_API_BASE + botToken + "/sendMessage";
         try {
             String response = retryExecutor.executeWithRetry("telegram.sendMessage", () ->
                     restClient.post()
-                            .uri(apiUrl("sendMessage"))
+                            .uri(endpoint)
                             .contentType(MediaType.APPLICATION_JSON)
                             .body(payload)
                             .retrieve()

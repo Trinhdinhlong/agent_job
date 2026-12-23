@@ -80,7 +80,9 @@ copilot:
     enabled: ${TELEGRAM_ENABLED:false}
     mode: ${TELEGRAM_MODE:polling}
     bot-token: ${TELEGRAM_BOT_TOKEN:}
+    hana-bot-token: ${TELEGRAM_HANA_BOT_TOKEN:}
     chat-id: ${TELEGRAM_CHAT_ID:}
+    group-chat-id: ${TELEGRAM_GROUP_CHAT_ID:}
     webhook-secret: ${TELEGRAM_WEBHOOK_SECRET:}
     polling-interval-ms: ${TELEGRAM_POLLING_INTERVAL_MS:3000}
   admin:
