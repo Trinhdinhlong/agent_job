@@ -65,31 +65,54 @@ function extractVlanceJobsInPage() {
     return (d ? Number(d[1]) * 24 : 0) + (h ? Number(h[1]) : 0);
   }
 
-  // Anchor strictly on actual job cards containing `ID: <digits>`
-  const candidates = Array.from(document.querySelectorAll("div, article, li"));
-  for (const el of candidates) {
-    const text = (el.innerText || "").replace(/\s+/g, " ").trim();
-    if (text.length < 40 || text.length > 2600) continue;
+  // Anchor bottom-up on each small element containing `ID: <digits>` so cards never merge
+  const idNodes = Array.from(document.querySelectorAll("span, div, p, strong, small, li"))
+    .filter((el) => {
+      if (el.children.length > 2) return false;
+      const own = (el.textContent || "").trim();
+      return own.length <= 200 && /\bID:\s*\d{4,10}\b/i.test(own);
+    });
 
-    const idMatch = text.match(/ID:\s*(\d{4,10})/i);
+  function isJobDetailAnchor(a, jobId) {
+    const href = a.getAttribute("href") || "";
+    const label = (a.textContent || "").trim();
+    if (label.length < 8) return false;
+    if (/\(\d+\)\s*$/.test(label)) return false;
+    if (href.includes("/viec-lam-freelance") || href.includes("/viec-lam-toan-thoi-gian") || href.includes("/viec-lam-ban-thoi-gian")) return false;
+    if (/dang-du-an|nang-cap|huong-dan|khach-hang|freelancer\/|ky-nang/i.test(href)) return false;
+    return href.includes("/du-an/") || href.includes("/viec-lam/") || href.includes(jobId);
+  }
+
+  for (const idEl of idNodes) {
+    const idMatch = (idEl.textContent || "").trim().match(/\bID:\s*(\d{4,10})\b/i);
     if (!idMatch) continue;
     const jobId = idMatch[1];
     if (seenIds.has(jobId)) continue;
 
-    const anchors = Array.from(el.querySelectorAll("a[href]"));
-    const jobAnchor = anchors.find((a) => {
-      const href = a.getAttribute("href") || "";
-      const label = (a.textContent || "").trim();
-      if (label.length < 10) return false;
-      if (/\(\d+\)\s*$/.test(label)) return false;
-      if (href.includes("/viec-lam-freelance")) return false;
-      if (/dang-du-an|nang-cap|huong-dan|khach-hang|freelancer\//i.test(href)) return false;
-      return href.includes("/du-an/") || href.includes("/viec-lam/") || href.includes(jobId);
-    });
+    // Walk up from the ID badge to find the smallest enclosing card with a single job ID and a detail link
+    let card = idEl.parentElement;
+    let jobAnchor = null;
+    for (let depth = 0; depth < 8 && card; depth++) {
+      const cardText = (card.innerText || "").replace(/\s+/g, " ").trim();
+      const allIdsInCard = cardText.match(/ID:\s*\d{4,10}/gi) || [];
+      if (allIdsInCard.length > 1) {
+        // Went too high (merged multiple cards); stop
+        card = null;
+        break;
+      }
+      const anchors = Array.from(card.querySelectorAll("a[href]"));
+      const found = anchors.find((a) => isJobDetailAnchor(a, jobId));
+      if (found) {
+        jobAnchor = found;
+        break;
+      }
+      card = card.parentElement;
+    }
 
-    if (!jobAnchor) continue;
+    if (!card || !jobAnchor) continue;
     seenIds.add(jobId);
 
+    const text = (card.innerText || "").replace(/\s+/g, " ").trim();
     const rawHref = jobAnchor.getAttribute("href") || "";
     const fullUrl = rawHref.startsWith("http")
       ? rawHref
@@ -98,7 +121,7 @@ function extractVlanceJobsInPage() {
     const budgetMatch = text.match(/([\d.,]+\s*(?:đ|vnđ|vnd|triệu|tr)(?:\s*-\s*[\d.,]+\s*(?:đ|vnđ|vnd|triệu|tr))?)/i);
     const budgetRaw = budgetMatch ? budgetMatch[1].trim() : "Thỏa thuận";
 
-    const skills = Array.from(el.querySelectorAll("a[href*='ky-nang'], span.tag, a.tag, a.skill-item, span.badge"))
+    const skills = Array.from(card.querySelectorAll("a[href*='ky-nang'], span.tag, a.tag, a.skill-item, span.badge"))
       .map((s) => (s.textContent || "").trim())
       .filter((s) => s.length > 0 && s.length <= 32 && !/^ID:/i.test(s))
       .slice(0, 8);
