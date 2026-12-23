@@ -260,12 +260,18 @@ public class MultiAgentOrchestratorService {
         saveMemory(tenantId, dept, pm.code(), "CONVERSATION", "USER", text);
 
         String specialistReply = "";
+        boolean directMentionSpecialistOnly = !specialist.code().equals(pm.code())
+                && isDirectSpecialistMentionOnly(lower, specialist.code(), pm.code());
+
         if (!specialist.code().equals(pm.code())) {
             specialistReply = callSingleAgent(tenantId, specialist, text, jobsCtx, "");
             AgentMemoryEntity spSaved = saveMemoryAndReturn(tenantId, dept, specialist.code(), "CONVERSATION", "AGENT", specialistReply);
             createdTurns.add(toTurnMap(spSaved, specialist));
             if (mirrorToTelegramGroup) {
                 mirrorTurnToGroup(dept, specialist.code(), specialist.displayName(), specialistReply);
+            }
+            if (directMentionSpecialistOnly) {
+                return createdTurns;
             }
         }
 
@@ -277,6 +283,22 @@ public class MultiAgentOrchestratorService {
         }
 
         return createdTurns;
+    }
+
+    private boolean isDirectSpecialistMentionOnly(String lower, String specialistCode, String pmCode) {
+        boolean mentionsPmOrTeam = lower.contains("hana") || lower.contains("roxy")
+                || lower.contains("cả đội") || lower.contains("cả nhóm") || lower.contains("đội ngũ");
+        if (mentionsPmOrTeam) return false;
+        return switch (specialistCode) {
+            case "fb_analyst" -> lower.contains("analyst");
+            case "fb_content" -> lower.contains("content");
+            case "fb_growth" -> lower.contains("growth");
+            case "fl_scout" -> lower.contains("scout");
+            case "fl_writer" -> lower.contains("writer");
+            case "fl_dev" -> lower.contains("dev");
+            case "fl_qa" -> lower.contains("qa");
+            default -> false;
+        };
     }
 
     private boolean isRememberCommand(String lower) {
@@ -440,45 +462,40 @@ public class MultiAgentOrchestratorService {
 
     private AgentProfile detectSpecialist(String department, String lower) {
         if ("FACEBOOK".equals(department)) {
-            if (lower.contains("hana") || lower.contains("tổng quan") || lower.contains("báo cáo")
-                    || lower.contains("chưa có dự định")) {
-                return REGISTRY.get("fb_pm");
+            if (lower.contains("analyst") || lower.contains("kiếm tiền") || lower.contains("ngách")
+                    || lower.contains("mô hình") || lower.contains("affiliate") || lower.contains("phân tích")) {
+                return REGISTRY.get("fb_analyst");
             }
-            if (lower.contains("kịch bản") || lower.contains("content") || lower.contains("nội dung")
+            if (lower.contains("content") || lower.contains("kịch bản") || lower.contains("nội dung")
                     || lower.contains("viết bài") || lower.contains("reel") || lower.contains("post")) {
                 return REGISTRY.get("fb_content");
             }
-            if (lower.contains("tăng trưởng") || lower.contains("traffic") || lower.contains("thuật toán")
-                    || lower.contains("bóp tương tác") || lower.contains("chính sách") || lower.contains("khóa page")) {
+            if (lower.contains("growth") || lower.contains("tăng trưởng") || lower.contains("traffic")
+                    || lower.contains("thuật toán") || lower.contains("bóp tương tác")
+                    || lower.contains("chính sách") || lower.contains("khóa page")) {
                 return REGISTRY.get("fb_growth");
-            }
-            if (lower.contains("kiếm tiền") || lower.contains("ngách") || lower.contains("mô hình")
-                    || lower.contains("affiliate") || lower.contains("phân tích")) {
-                return REGISTRY.get("fb_analyst");
             }
             return REGISTRY.get("fb_pm");
         }
 
         // Department FREELANCE
-        if (lower.contains("roxy")) {
-            return REGISTRY.get("roxy_pm");
+        if (lower.contains("scout") || lower.contains("nên nhận") || lower.contains("kèo")
+                || lower.contains("chấm điểm")) {
+            return REGISTRY.get("fl_scout");
         }
-        if (lower.contains("chào giá") || lower.contains("proposal") || lower.contains("báo giá")
-                || lower.contains("khách nhắn") || lower.contains("trả lời khách") || lower.contains("đàm phán")
-                || lower.contains("bỏ >")) {
+        if (lower.contains("writer") || lower.contains("chào giá") || lower.contains("proposal")
+                || lower.contains("báo giá") || lower.contains("khách nhắn") || lower.contains("trả lời khách")
+                || lower.contains("đàm phán") || lower.contains("bỏ >")) {
             return REGISTRY.get("fl_writer");
         }
-        if (lower.contains("kiểm thử") || lower.contains("test") || lower.contains("qa") || lower.contains("nghiệm thu")) {
+        if (lower.contains("qa") || lower.contains("kiểm thử") || lower.contains("test") || lower.contains("nghiệm thu")) {
             return REGISTRY.get("fl_qa");
         }
-        if (lower.contains("code") || lower.contains("kiến trúc") || lower.contains("api") || lower.contains("spring")
-                || lower.contains("database") || lower.contains("mysql") || lower.contains("docker")
-                || lower.contains("excel") || lower.contains("nhập dữ liệu") || lower.contains("script")) {
+        if (lower.contains("dev") || lower.contains("code") || lower.contains("kiến trúc") || lower.contains("api")
+                || lower.contains("spring") || lower.contains("database") || lower.contains("mysql")
+                || lower.contains("docker") || lower.contains("excel") || lower.contains("nhập dữ liệu")
+                || lower.contains("script")) {
             return REGISTRY.get("fl_dev");
-        }
-        if (lower.contains("nên nhận") || lower.contains("kèo") || lower.contains("chấm điểm")
-                || lower.contains("vlance") || lower.contains("freelancer")) {
-            return REGISTRY.get("fl_scout");
         }
         return REGISTRY.get("roxy_pm");
     }
