@@ -145,7 +145,7 @@ function isFeasibleJob(j) {
 scanBtn.addEventListener("click", async () => {
   saveSettings();
   const username = usernameEl.value.trim() || "admin";
-  const password = passwordEl.value;
+  const password = passwordEl.value.trim();
   const backendUrl = (backendUrlEl.value.trim() || "http://localhost:8080").replace(/\/+$/, "");
 
   if (!password) {
@@ -196,6 +196,7 @@ scanBtn.addEventListener("click", async () => {
 
     const resp = await fetch(`${backendUrl}/api/admin/jobs/import`, {
       method: "POST",
+      credentials: "omit",
       headers: {
         "Content-Type": "application/json",
         "Authorization": "Basic " + btoa(`${username}:${password}`)
@@ -203,8 +204,13 @@ scanBtn.addEventListener("click", async () => {
       body: JSON.stringify(payload)
     });
 
-    if (resp.status === 401 || resp.status === 403) {
-      setStatus("err", "Sai tài khoản hoặc mật khẩu quản trị.");
+    if (resp.status === 401) {
+      setStatus("err", "Sai tài khoản hoặc mật khẩu quản trị (401). Hãy kiểm tra lại ADMIN_PASSWORD trong file .env.");
+      return;
+    }
+    if (resp.status === 403) {
+      const errText = await resp.text();
+      setStatus("err", `Bị từ chối quyền truy cập (HTTP 403): ${errText}`);
       return;
     }
     if (!resp.ok) {
