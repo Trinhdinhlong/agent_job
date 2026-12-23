@@ -137,16 +137,23 @@ public class GeminiLlmService implements LlmService {
                 "generationConfig", generationConfig
         );
 
-        String responseBody = retryExecutor.executeWithRetry("gemini.generateContent", () -> {
-            byte[] bytes = restClient.post()
-                    .uri(url)
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .accept(MediaType.APPLICATION_JSON)
-                    .body(body)
-                    .retrieve()
-                    .body(byte[].class);
-            return bytes == null ? "" : new String(bytes, java.nio.charset.StandardCharsets.UTF_8);
-        });
+        String responseBody = retryExecutor.executeWithRetry("gemini.generateContent", () ->
+                restClient.post()
+                        .uri(url)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .accept(MediaType.APPLICATION_JSON)
+                        .body(body)
+                        .exchange((req, res) -> {
+                            byte[] rawBytes = res.getBody() == null ? new byte[0] : res.getBody().readAllBytes();
+                            String txt = new String(rawBytes, java.nio.charset.StandardCharsets.UTF_8);
+                            if (res.getStatusCode().isError()) {
+                                throw new org.springframework.web.client.HttpServerErrorException(
+                                        res.getStatusCode(),
+                                        "Gemini HTTP " + res.getStatusCode().value() + ": " + txt.substring(0, Math.min(200, txt.length()))
+                                );
+                            }
+                            return txt;
+                        }));
 
         try {
             JsonNode root = objectMapper.readTree(responseBody);
