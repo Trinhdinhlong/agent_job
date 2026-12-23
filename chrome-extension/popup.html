@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <title>Trợ lý Freelance</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      width: 340px;
+      background: #09090b;
+      color: #f4f4f5;
+      font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-size: 13px;
+      padding: 16px;
+    }
+    h1 { margin: 0 0 2px; font-size: 15px; font-weight: 600; }
+    .sub { color: #8e8e98; font-size: 11.5px; margin: 0 0 14px; }
+    .group { margin-bottom: 10px; }
+    label { display: block; font-size: 11.5px; color: #8e8e98; margin-bottom: 4px; }
+    input[type="text"], input[type="password"] {
+      width: 100%;
+      background: #111114;
+      border: 1px solid #232329;
+      color: #f4f4f5;
+      padding: 7px 9px;
+      border-radius: 6px;
+      font-size: 12.5px;
+      outline: none;
+    }
+    input:focus { border-color: #3f3f46; }
+    .check-row {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      margin: 10px 0 12px;
+      font-size: 12px;
+      color: #d4d4d8;
+    }
+    .btn {
+      width: 100%;
+      background: #f4f4f5;
+      color: #09090b;
+      border: none;
+      border-radius: 6px;
+      padding: 9px 12px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn:hover { background: #e4e4e7; }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    .btn-ghost {
+      margin-top: 8px;
+      background: #16161a;
+      color: #d4d4d8;
+      border: 1px solid #27272a;
+      font-weight: 500;
+      padding: 7px 10px;
+      font-size: 12px;
+    }
+    .status {
+      margin-top: 12px;
+      padding: 9px 10px;
+      border-radius: 6px;
+      font-size: 12px;
+      line-height: 1.5;
+      background: #111114;
+      border: 1px solid #232329;
+      white-space: pre-wrap;
+      display: none;
+    }
+    .status.ok { border-color: rgba(34, 197, 94, 0.35); color: #86efac; display: block; }
+    .status.err { border-color: rgba(239, 68, 68, 0.35); color: #fca5a5; display: block; }
+    .status.info { color: #d4d4d8; display: block; }
+    details { margin-top: 10px; border-top: 1px solid #232329; padding-top: 8px; }
+    summary { color: #8e8e98; font-size: 11.5px; cursor: pointer; }
+  </style>
+</head>
+<body>
+  <h1>Trợ lý Freelance</h1>
+  <p class="sub">Quét việc vLance trực tiếp từ tab bạn đang xem</p>
+
+  <div class="group">
+    <label>Mật khẩu quản trị (ADMIN_PASSWORD)</label>
+    <input id="password" type="password" placeholder="Nhập mật khẩu trong .env" />
+  </div>
+
+  <label class="check-row">
+    <input id="onlyTech" type="checkbox" checked />
+    Chỉ lấy việc IT / Lập trình phù hợp &amp; còn hạn
+  </label>
+
+  <button id="scanBtn" class="btn">Quét việc trên trang vLance này</button>
+  <button id="openUiBtn" class="btn btn-ghost">Mở bảng điều khiển Web</button>
+
+  <div id="status" class="status"></div>
+
+  <details>
+    <summary>Cài đặt kết nối máy chủ</summary>
+    <div class="group" style="margin-top: 8px;">
+      <label>Tài khoản</label>
+      <input id="username" type="text" value="admin" />
+    </div>
+    <div class="group">
+      <label>Địa chỉ Backend URL</label>
+      <input id="backendUrl" type="text" value="http://localhost:8080" />
+    </div>
+  </details>
+
+  <script src="popup.js"></script>
+</body>
+</html>

@@ -1,0 +1,200 @@
+const usernameEl = document.getElementById("username");
+const passwordEl = document.getElementById("password");
+const backendUrlEl = document.getElementById("backendUrl");
+const onlyTechEl = document.getElementById("onlyTech");
+const scanBtn = document.getElementById("scanBtn");
+const openUiBtn = document.getElementById("openUiBtn");
+const statusEl = document.getElementById("status");
+
+function setStatus(type, text) {
+  statusEl.className = `status ${type}`;
+  statusEl.textContent = text;
+}
+
+chrome.storage.local.get(["username", "password", "backendUrl", "onlyTech"], (cfg) => {
+  if (cfg.username) usernameEl.value = cfg.username;
+  if (cfg.password) passwordEl.value = cfg.password;
+  if (cfg.backendUrl) backendUrlEl.value = cfg.backendUrl;
+  if (typeof cfg.onlyTech === "boolean") onlyTechEl.checked = cfg.onlyTech;
+});
+
+function saveSettings() {
+  chrome.storage.local.set({
+    username: usernameEl.value.trim() || "admin",
+    password: passwordEl.value,
+    backendUrl: (backendUrlEl.value.trim() || "http://localhost:8080").replace(/\/+$/, ""),
+    onlyTech: onlyTechEl.checked
+  });
+}
+
+openUiBtn.addEventListener("click", () => {
+  chrome.tabs.create({ url: "https://vlance-copilot-frontend.vercel.app" });
+});
+
+// Function injected read-only into the active vlance.vn tab
+function extractVlanceJobsInPage() {
+  const results = [];
+  const seenIds = new Set();
+
+  function parseVndMin(raw) {
+    if (!raw) return null;
+    const cleaned = raw.replace(/\./g, "").replace(/,/g, "");
+    const m = cleaned.match(/(\d{4,10})/);
+    if (m) return Number(m[1]);
+    const tr = raw.toLowerCase().match(/(\d+(?:[.,]\d+)?)\s*(?:triệu|tr)/);
+    if (tr) return Math.round(parseFloat(tr[1].replace(",", ".")) * 1000000);
+    return null;
+  }
+
+  function parseDeadlineHours(text) {
+    const lower = (text || "").toLowerCase();
+    if (lower.includes("hết hạn") || lower.includes("đã đóng")) return -1;
+    const d = lower.match(/(\d+)\s*ngày/);
+    const h = lower.match(/(\d+)\s*giờ/);
+    if (!d && !h) return 9999;
+    return (d ? Number(d[1]) * 24 : 0) + (h ? Number(h[1]) : 0);
+  }
+
+  // Anchor strictly on actual job cards containing `ID: <digits>`
+  const candidates = Array.from(document.querySelectorAll("div, article, li"));
+  for (const el of candidates) {
+    const text = (el.innerText || "").replace(/\s+/g, " ").trim();
+    if (text.length < 40 || text.length > 2600) continue;
+
+    const idMatch = text.match(/ID:\s*(\d{4,10})/i);
+    if (!idMatch) continue;
+    const jobId = idMatch[1];
+    if (seenIds.has(jobId)) continue;
+
+    const anchors = Array.from(el.querySelectorAll("a[href]"));
+    const jobAnchor = anchors.find((a) => {
+      const href = a.getAttribute("href") || "";
+      const label = (a.textContent || "").trim();
+      if (label.length < 10) return false;
+      if (/\(\d+\)\s*$/.test(label)) return false;
+      if (href.includes("/viec-lam-freelance")) return false;
+      if (/dang-du-an|nang-cap|huong-dan|khach-hang|freelancer\//i.test(href)) return false;
+      return href.includes("/du-an/") || href.includes("/viec-lam/") || href.includes(jobId);
+    });
+
+    if (!jobAnchor) continue;
+    seenIds.add(jobId);
+
+    const rawHref = jobAnchor.getAttribute("href") || "";
+    const fullUrl = rawHref.startsWith("http")
+      ? rawHref
+      : `https://www.vlance.vn${rawHref.startsWith("/") ? "" : "/"}${rawHref}`;
+    const title = (jobAnchor.textContent || "").trim().replace(/\s+/g, " ");
+    const budgetMatch = text.match(/([\d.,]+\s*(?:đ|vnđ|vnd|triệu|tr)(?:\s*-\s*[\d.,]+\s*(?:đ|vnđ|vnd|triệu|tr))?)/i);
+    const budgetRaw = budgetMatch ? budgetMatch[1].trim() : "Thỏa thuận";
+
+    const skills = Array.from(el.querySelectorAll("a[href*='ky-nang'], span.tag, a.tag, a.skill-item, span.badge"))
+      .map((s) => (s.textContent || "").trim())
+      .filter((s) => s.length > 0 && s.length <= 32 && !/^ID:/i.test(s))
+      .slice(0, 8);
+
+    results.push({
+      source: "VLANCE",
+      externalId: `vlance:${jobId}`,
+      title,
+      url: fullUrl,
+      description: text.slice(0, 800),
+      currency: "VND",
+      budgetRaw,
+      budgetMin: parseVndMin(budgetRaw),
+      language: "vi",
+      skills,
+      _deadlineHours: parseDeadlineHours(text)
+    });
+  }
+  return results;
+}
+
+function isFeasibleTechJob(j) {
+  const hay = `${j.title} ${j.description} ${(j.skills || []).join(" ")}`.toLowerCase();
+  const blacklist = ["tăng review", "review map", "google map", "logo", "figma", "ui/ux", "chạy ads", "viết content", "ctv bán hàng", "thiết kế đồ họa", "dựng video"];
+  if (blacklist.some((b) => hay.includes(b))) return false;
+  const techSignals = ["java", "spring", "backend", "api", "rest", "mysql", "sql", "docker", "web", "website", "phần mềm", "app", "python", "node", "react", "tool", "bot", "telegram", "crawl", "scraping", "webhook", "excel", "csv", "automation", "lập trình", "hệ thống", "code"];
+  return techSignals.some((t) => hay.includes(t));
+}
+
+scanBtn.addEventListener("click", async () => {
+  saveSettings();
+  const username = usernameEl.value.trim() || "admin";
+  const password = passwordEl.value;
+  const backendUrl = (backendUrlEl.value.trim() || "http://localhost:8080").replace(/\/+$/, "");
+
+  if (!password) {
+    setStatus("err", "Vui lòng nhập Mật khẩu quản trị (ADMIN_PASSWORD).");
+    return;
+  }
+
+  scanBtn.disabled = true;
+  setStatus("info", "Đang đọc danh sách việc trên tab vLance hiện tại...");
+
+  try {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    if (!tab?.id || !tab.url || !tab.url.includes("vlance.vn")) {
+      setStatus("err", "Hãy mở trang danh sách việc trên vlance.vn trước khi bấm nút này.");
+      return;
+    }
+
+    const [{ result: rawJobs }] = await chrome.scripting.executeScript({
+      target: { tabId: tab.id },
+      func: extractVlanceJobsInPage
+    });
+
+    const all = Array.isArray(rawJobs) ? rawJobs : [];
+    if (all.length === 0) {
+      setStatus("err", "Không tìm thấy thẻ công việc nào trên trang này. Hãy cuộn xuống danh sách việc rồi bấm lại.");
+      return;
+    }
+
+    let filtered = all
+      .filter((j) => j._deadlineHours !== -1)
+      .sort((a, b) => a._deadlineHours - b._deadlineHours);
+
+    if (onlyTechEl.checked) {
+      filtered = filtered.filter(isFeasibleTechJob);
+    }
+
+    const payload = filtered.slice(0, 30).map(({ _deadlineHours, ...job }) => job);
+    if (payload.length === 0) {
+      setStatus("info", `Đọc được ${all.length} tin trên trang nhưng chưa có tin IT/Lập trình nào phù hợp.\n(Thử chuyển sang mục "IT và Lập trình" trên vLance rồi bấm lại).`);
+      return;
+    }
+
+    const resp = await fetch(`${backendUrl}/api/admin/jobs/import`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Authorization": "Basic " + btoa(`${username}:${password}`)
+      },
+      body: JSON.stringify(payload)
+    });
+
+    if (resp.status === 401 || resp.status === 403) {
+      setStatus("err", "Sai tài khoản hoặc mật khẩu quản trị.");
+      return;
+    }
+    if (!resp.ok) {
+      const errText = await resp.text();
+      setStatus("err", `Lỗi máy chủ (HTTP ${resp.status}): ${errText}`);
+      return;
+    }
+
+    const summary = await resp.json();
+    setStatus(
+      "ok",
+      `Thành công! Đọc ${all.length} tin, gửi ${summary.received} việc phù hợp:\n` +
+      `- Chấm điểm mới: ${summary.scored}\n` +
+      `- Soạn sẵn chào giá: ${summary.drafted}\n` +
+      `- Bỏ qua trùng: ${summary.skippedDuplicate}\n` +
+      `- Lọc bỏ (rule): ${summary.filteredOut}`
+    );
+  } catch (err) {
+    setStatus("err", `Lỗi: ${err instanceof Error ? err.message : String(err)}`);
+  } finally {
+    scanBtn.disabled = false;
+  }
+});

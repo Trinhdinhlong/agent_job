@@ -1,0 +1,19 @@
+{
+  "manifest_version": 3,
+  "name": "Trợ lý Freelance — Quét vLance 1-Click",
+  "version": "1.0.0",
+  "description": "Đọc danh sách việc thật trên tab vLance bạn đang mở và gửi về Trợ lý Freelance (chỉ đọc, không tự gửi chào giá).",
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "storage"
+  ],
+  "host_permissions": [
+    "http://localhost:8080/*",
+    "https://*.onrender.com/*"
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Quét việc trên trang vLance này"
+  }
+}
