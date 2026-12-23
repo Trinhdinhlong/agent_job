@@ -16,6 +16,12 @@ public interface AgentMemoryRepository extends JpaRepository<AgentMemoryEntity, 
     List<AgentMemoryEntity> findTop80ByTenantIdAndDepartmentOrderByCreatedAtDesc(
             Long tenantId, String department);
 
+    List<AgentMemoryEntity> findTop80ByTenantIdAndDepartmentAndMemoryTypeOrderByCreatedAtDesc(
+            Long tenantId, String department, String memoryType);
+
     List<AgentMemoryEntity> findTop80ByTenantIdAndDepartmentAndAgentCodeOrderByCreatedAtDesc(
             Long tenantId, String department, String agentCode);
+
+    List<AgentMemoryEntity> findTop80ByTenantIdAndDepartmentAndAgentCodeAndMemoryTypeOrderByCreatedAtDesc(
+            Long tenantId, String department, String agentCode, String memoryType);
 }

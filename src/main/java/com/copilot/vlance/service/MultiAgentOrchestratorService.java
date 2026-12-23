@@ -184,8 +184,9 @@ public class MultiAgentOrchestratorService {
         boolean isRoom = agentCode == null || agentCode.isBlank() || "ROOM".equalsIgnoreCase(agentCode);
 
         List<AgentMemoryEntity> rows = isRoom
-                ? memoryRepository.findTop80ByTenantIdAndDepartmentOrderByCreatedAtDesc(tenantId, dept)
-                : memoryRepository.findTop80ByTenantIdAndDepartmentAndAgentCodeOrderByCreatedAtDesc(tenantId, dept, agentCode.trim());
+                ? memoryRepository.findTop80ByTenantIdAndDepartmentAndMemoryTypeOrderByCreatedAtDesc(tenantId, dept, "ROOM_CHAT")
+                : memoryRepository.findTop80ByTenantIdAndDepartmentAndAgentCodeAndMemoryTypeOrderByCreatedAtDesc(
+                        tenantId, dept, agentCode.trim(), "DIRECT_CHAT");
 
         List<AgentMemoryEntity> ordered = new ArrayList<>(rows);
         Collections.reverse(ordered);
@@ -241,14 +242,14 @@ public class MultiAgentOrchestratorService {
                 saveMemory(tenantId, target.department(), target.code(), "LEARNED_RULE", "USER", text);
                 auditLogService.record(actor, "AGENT_LEARNED_RULE", target.code(), target.department(), "Saved direct rule");
             }
-            saveMemory(tenantId, target.department(), target.code(), "CONVERSATION", "USER", text);
-            String reply = callSingleAgent(tenantId, target, text, jobsCtx, "");
-            AgentMemoryEntity saved = saveMemoryAndReturn(tenantId, target.department(), target.code(), "CONVERSATION", "AGENT", reply);
+            saveMemory(tenantId, target.department(), target.code(), "DIRECT_CHAT", "USER", text);
+            String reply = callSingleAgent(tenantId, target, text, jobsCtx, "", "DIRECT_CHAT");
+            AgentMemoryEntity saved = saveMemoryAndReturn(tenantId, target.department(), target.code(), "DIRECT_CHAT", "AGENT", reply);
             createdTurns.add(toTurnMap(saved, target));
             return createdTurns;
         }
 
-        // Department Group Room: PM coordinates specialist -> PM synthesizes
+        // Department Group Room: PM coordinates specialist -> PM synthesizes (isolated in ROOM_CHAT)
         String pmCode = "FACEBOOK".equals(dept) ? "fb_pm" : "roxy_pm";
         AgentProfile pm = REGISTRY.get(pmCode);
         AgentProfile specialist = detectSpecialist(dept, lower);
@@ -257,15 +258,15 @@ public class MultiAgentOrchestratorService {
             saveMemory(tenantId, dept, pm.code(), "LEARNED_RULE", "USER", text);
             auditLogService.record(actor, "AGENT_LEARNED_RULE", pm.code(), dept, "Saved room rule");
         }
-        saveMemory(tenantId, dept, pm.code(), "CONVERSATION", "USER", text);
+        saveMemory(tenantId, dept, pm.code(), "ROOM_CHAT", "USER", text);
 
         String specialistReply = "";
         boolean directMentionSpecialistOnly = !specialist.code().equals(pm.code())
                 && isDirectSpecialistMentionOnly(lower, specialist.code(), pm.code());
 
         if (!specialist.code().equals(pm.code())) {
-            specialistReply = callSingleAgent(tenantId, specialist, text, jobsCtx, "");
-            AgentMemoryEntity spSaved = saveMemoryAndReturn(tenantId, dept, specialist.code(), "CONVERSATION", "AGENT", specialistReply);
+            specialistReply = callSingleAgent(tenantId, specialist, text, jobsCtx, "", "ROOM_CHAT");
+            AgentMemoryEntity spSaved = saveMemoryAndReturn(tenantId, dept, specialist.code(), "ROOM_CHAT", "AGENT", specialistReply);
             createdTurns.add(toTurnMap(spSaved, specialist));
             if (mirrorToTelegramGroup) {
                 mirrorTurnToGroup(dept, specialist.code(), specialist.displayName(), specialistReply);
@@ -275,8 +276,8 @@ public class MultiAgentOrchestratorService {
             }
         }
 
-        String pmReply = callSingleAgent(tenantId, pm, text, jobsCtx, specialistReply);
-        AgentMemoryEntity pmSaved = saveMemoryAndReturn(tenantId, dept, pm.code(), "CONVERSATION", "AGENT", pmReply);
+        String pmReply = callSingleAgent(tenantId, pm, text, jobsCtx, specialistReply, "ROOM_CHAT");
+        AgentMemoryEntity pmSaved = saveMemoryAndReturn(tenantId, dept, pm.code(), "ROOM_CHAT", "AGENT", pmReply);
         createdTurns.add(toTurnMap(pmSaved, pm));
         if (mirrorToTelegramGroup) {
             mirrorTurnToGroup(dept, pm.code(), pm.displayName(), pmReply);
@@ -404,12 +405,21 @@ public class MultiAgentOrchestratorService {
                                    String userMessage,
                                    String freelanceJobsSummary,
                                    String handoffBrief) {
+        return callSingleAgent(tenantId, agent, userMessage, freelanceJobsSummary, handoffBrief, "CONVERSATION");
+    }
+
+    private String callSingleAgent(Long tenantId,
+                                   AgentProfile agent,
+                                   String userMessage,
+                                   String freelanceJobsSummary,
+                                   String handoffBrief,
+                                   String historyMemoryType) {
         String isolatedRules = loadIsolatedMemory(tenantId, agent.department(), agent.code(), "LEARNED_RULE");
         String pmCode = "FACEBOOK".equals(agent.department()) ? "fb_pm" : "roxy_pm";
         String deptRules = agent.code().equals(pmCode)
                 ? ""
                 : loadIsolatedMemory(tenantId, agent.department(), pmCode, "LEARNED_RULE");
-        String isolatedHistory = loadIsolatedMemory(tenantId, agent.department(), agent.code(), "CONVERSATION");
+        String isolatedHistory = loadIsolatedMemory(tenantId, agent.department(), agent.code(), historyMemoryType);
 
         StringBuilder sys = new StringBuilder();
         sys.append(agent.domainInstructions()).append("\n\n");
