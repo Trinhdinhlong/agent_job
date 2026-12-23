@@ -278,9 +278,9 @@ public class DeliveryWorkerControlService {
         }
         lastNeedWorkAlertAt.set(Instant.now());
         telegramApiClient.sendHtmlMessage(chatId,
-                "<b>[CẦN NHẬN VIỆC MỚI] Hiện đang trống dự án!</b>\n"
-                        + "• " + formatter.escape(contextLine) + "\n"
-                        + "• Bạn hãy dùng Chrome Extension quét việc mới trên vLance hoặc gõ <code>/list</code> để xem top kèo điểm cao và chốt dự án mới nhé!",
+                "<b>[ROXY BÁO CÁO — CẦN NHẬN VIỆC MỚI]</b>\n"
+                        + "• Dạ Sếp, " + formatter.escape(contextLine) + "\n"
+                        + "• Sếp dùng Chrome Extension quét vLance hoặc gõ <code>/list</code> để chọn kèo mới cho Roxy triển khai ạ!",
                 null);
     }
 
@@ -301,8 +301,8 @@ public class DeliveryWorkerControlService {
         String body = "Bắt đầu dự án <code>#" + firstJobId + "</code>"
                 + (queue.isEmpty() ? " (không còn việc nào khác trong hàng đợi)." : " → Kế tiếp lần lượt: <code>" + queue + "</code>.");
         telegramApiClient.sendHtmlMessage(chatId,
-                "<b>[NHƯỢNG QUYỀN MÁY TÍNH] Chế độ tuần tự (1 việc/lần, không song song)</b>\n• " + body
-                        + "\n• Mọi thao tác thư mục/app đều sẽ xin phép bạn trước qua <code>/approve_worker</code> hoặc <code>/deny_worker</code>.",
+                "<b>[ROXY NHẬN NHƯỢNG QUYỀN MÁY TÍNH] Chế độ tuần tự (1 việc/lần, không song song)</b>\n• Dạ Sếp, em " + body
+                        + "\n• Mọi thao tác thư mục/app em đều xin phép Sếp trước qua <code>/approve_worker</code> hoặc <code>/deny_worker</code> ạ.",
                 null);
     }
 
@@ -399,15 +399,15 @@ public class DeliveryWorkerControlService {
         }
         String label = "FOLDER_ACCESS".equals(type) ? "TRUY CẬP THƯ MỤC" : "CHẠY APP / LỆNH";
         String html = """
-                <b>[XIN QUYỀN TRUY CẬP] Agent cần bạn duyệt trước khi thao tác</b>
+                <b>[ROXY XIN PHÉP SẾP] Cần Sếp duyệt trước khi thao tác</b>
                 • Dự án: <code>#%s</code>%s
                 • Loại: <b>%s</b>
                 • Mục tiêu: <code>%s</code>
                 • Lý do: %s
 
-                Trả lời trên Telegram:
-                • <code>/approve_worker</code> — Đồng ý cho phép
-                • <code>/deny_worker [lý do]</code> — Từ chối (Agent sẽ KHÔNG truy cập và tự tìm hướng khác)
+                Sếp duyệt giúp em trên Telegram:
+                • <code>/approve_worker</code> — Đồng ý cho Roxy thực hiện
+                • <code>/deny_worker [lý do]</code> — Từ chối (em sẽ KHÔNG truy cập và tự tìm hướng khác ạ)
                 """.formatted(
                 jobId == null ? "-" : jobId,
                 milestoneId == null ? "" : " | Mốc <code>#" + milestoneId + "</code>",
@@ -443,16 +443,16 @@ public class DeliveryWorkerControlService {
             return;
         }
         String header = "WAITING_QA".equals(kind)
-                ? "<b>[NGHIỆM THU MỐC] Agent đã hoàn tất mốc công việc</b>"
-                : "<b>[CẦN CON NGƯỜI] Agent tạm dừng chờ bạn xác thực</b>";
+                ? "<b>[ROXY TRÌNH SẾP NGHIỆM THU] Đã hoàn tất mốc công việc</b>"
+                : "<b>[ROXY BÁO SẾP] Em tạm dừng chờ Sếp xác thực</b>";
         String html = """
                 %s
                 • Dự án: <code>#%s</code>%s
                 • Nội dung: %s
 
-                Sau khi xử lý/kiểm tra xong, hãy nhắn:
-                • <code>/resume_worker</code> để Agent chạy tiếp
-                • <code>/resume_worker &lt;yêu cầu sửa&gt;</code> nếu cần Agent sửa lại
+                Sau khi Sếp xử lý/kiểm tra xong, Sếp nhắn giúp em:
+                • <code>/resume_worker</code> để Roxy chạy tiếp
+                • <code>/resume_worker &lt;yêu cầu sửa&gt;</code> nếu Sếp cần em sửa lại ạ
                 """.formatted(
                 header,
                 jobId == null ? "-" : jobId,

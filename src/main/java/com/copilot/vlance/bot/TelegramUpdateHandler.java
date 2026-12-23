@@ -349,9 +349,12 @@ public class TelegramUpdateHandler {
             String aiReply = agentChatService.replyForTelegram(text, "telegram:" + chatId);
             String safeReply = aiReply == null ? "" : aiReply.trim();
             if (safeReply.length() > 3800) {
-                safeReply = safeReply.substring(0, 3800) + "\n...(xem đầy đủ trên Web UI)";
+                safeReply = safeReply.substring(0, 3800) + "\n...(Sếp xem đầy đủ trên Web UI ạ)";
             }
-            apiClient.sendHtmlMessage(chatId, formatter.escape(safeReply), null);
+            String formattedHtml = formatter.escape(safeReply)
+                    .replaceAll("\\*\\*(.+?)\\*\\*", "<b>$1</b>")
+                    .replaceAll("`([^`]+)`", "<code>$1</code>");
+            apiClient.sendHtmlMessage(chatId, formattedHtml, null);
         }
     }
 
