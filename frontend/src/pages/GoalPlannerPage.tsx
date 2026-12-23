@@ -26,7 +26,7 @@ export function GoalPlannerPage() {
     try {
       setGoals(await apiFetch<SearchGoal[]>("/api/admin/goals"));
     } catch (e: unknown) {
-      setMsg({ type: "err", text: String(e) });
+      setMsg({ type: "err", text: e instanceof Error ? e.message : String(e) });
     }
   };
 
@@ -49,7 +49,7 @@ export function GoalPlannerPage() {
       setMsg({ type: "ok", text: "Đã tạo /goal ACTIVE mới" });
       await load();
     } catch (err: unknown) {
-      setMsg({ type: "err", text: String(err) });
+      setMsg({ type: "err", text: err instanceof Error ? err.message : String(err) });
     }
   };
 
@@ -65,7 +65,7 @@ export function GoalPlannerPage() {
       });
       await load();
     } catch (err: unknown) {
-      setMsg({ type: "err", text: String(err) });
+      setMsg({ type: "err", text: err instanceof Error ? err.message : String(err) });
     }
   };
 
@@ -76,11 +76,11 @@ export function GoalPlannerPage() {
 
   return (
     <div>
-      <h1>🎯 /goal — Autonomous Job-Search Planner</h1>
+      <h1>Goal Planner</h1>
       {msg && <div className={`alert ${msg.type === "ok" ? "alert-ok" : "alert-err"}`}>{msg.text}</div>}
 
       <form className="card" onSubmit={createGoal}>
-        <h3>Tạo mục tiêu tìm việc mới</h3>
+        <h3>Tạo mục tiêu tìm việc</h3>
         <div className="row">
           <input
             style={{ flex: 1, minWidth: 260 }}
@@ -91,7 +91,7 @@ export function GoalPlannerPage() {
           />
           <input type="number" style={{ width: 90 }} value={ttlDays} onChange={(e) => setTtlDays(e.target.value)} title="TTL (ngày)" />
           <input type="number" style={{ width: 90 }} value={maxAdapt} onChange={(e) => setMaxAdapt(e.target.value)} title="Max đổi/ngày" />
-          <button type="submit" className="btn btn-primary">🎯 Tạo /goal</button>
+          <button type="submit" className="btn btn-primary">Tạo Goal</button>
         </div>
       </form>
 
@@ -103,9 +103,9 @@ export function GoalPlannerPage() {
           <tbody>
             {goals.map((g) => (
               <tr key={g.id}>
-                <td>#{g.id}</td>
+                <td className="muted">#{g.id}</td>
                 <td>
-                  <strong>{g.goalText}</strong>
+                  <div style={{ fontWeight: 500 }}>{g.goalText}</div>
                   <div className="muted">{g.lastAdaptationReason}</div>
                 </td>
                 <td><span className={`badge ${g.status === "ACTIVE" ? "badge-ok" : "badge-warn"}`}>{g.status}</span></td>
@@ -123,7 +123,7 @@ export function GoalPlannerPage() {
                 </td>
               </tr>
             ))}
-            {goals.length === 0 && <tr><td colSpan={7} className="muted">Chưa có /goal nào.</td></tr>}
+            {goals.length === 0 && <tr><td colSpan={7} className="muted">Chưa có mục tiêu nào.</td></tr>}
           </tbody>
         </table>
       </div>

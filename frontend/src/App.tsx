@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { AuthConfig, clearAuth, loadAuth, saveAuth } from "./api/client";
+import { AuthConfig, clearAuth, loadAuth, saveAuth, verifyAuth } from "./api/client";
 import { JobsPage } from "./pages/JobsPage";
 import { CollectorsPage } from "./pages/CollectorsPage";
 import { GoalPlannerPage } from "./pages/GoalPlannerPage";
@@ -9,71 +9,185 @@ import { DeliveryPage } from "./pages/DeliveryPage";
 
 type Tab = "jobs" | "collectors" | "goals" | "policy" | "audit" | "delivery";
 
+const NAV_ITEMS: { id: Tab; label: string }[] = [
+  { id: "jobs", label: "Jobs Triage" },
+  { id: "collectors", label: "Collectors & KPI" },
+  { id: "goals", label: "Goal Planner" },
+  { id: "policy", label: "Policy & YAML Diff" },
+  { id: "audit", label: "Audit & Ops" },
+  { id: "delivery", label: "Delivery Workspaces" }
+];
+
 export default function App() {
   const [tab, setTab] = useState<Tab>("jobs");
   const [auth, setAuth] = useState<AuthConfig | null>(() => loadAuth());
-  const [showLogin, setShowLogin] = useState<boolean>(() => !loadAuth());
 
-  // Login form fields
+  // Login form state
   const [mode, setMode] = useState<"basic" | "apikey">("basic");
   const [username, setUsername] = useState("admin");
   const [password, setPassword] = useState("");
   const [apiKey, setApiKey] = useState("");
   const [role, setRole] = useState<AuthConfig["role"]>("OWNER");
   const [tenantId, setTenantId] = useState("1");
-  const [apiBaseUrl, setApiBaseUrl] = useState("");
+  const [apiBaseUrl, setApiBaseUrl] = useState(() => loadAuth()?.apiBaseUrl || "");
+  const [loginErr, setLoginErr] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
-    const onUnauth = () => setShowLogin(true);
+    const onUnauth = () => {
+      clearAuth();
+      setAuth(null);
+    };
     window.addEventListener("copilot:unauthorized", onUnauth);
     return () => window.removeEventListener("copilot:unauthorized", onUnauth);
   }, []);
 
-  const handleLogin = (e: React.FormEvent) => {
+  const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
-    const cfg: AuthConfig = { mode, username, password, apiKey, role, tenantId, apiBaseUrl: apiBaseUrl.trim() };
-    saveAuth(cfg);
-    setAuth(cfg);
-    setShowLogin(false);
+    setLoginErr(null);
+    setSubmitting(true);
+    const cfg: AuthConfig = {
+      mode,
+      username: username.trim(),
+      password,
+      apiKey: apiKey.trim(),
+      role,
+      tenantId: tenantId.trim() || "1",
+      apiBaseUrl: apiBaseUrl.trim()
+    };
+    try {
+      await verifyAuth(cfg);
+      saveAuth(cfg);
+      setAuth(cfg);
+    } catch (err: unknown) {
+      setLoginErr(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const handleLogout = () => {
     clearAuth();
     setAuth(null);
-    setShowLogin(true);
+    setPassword("");
+    setApiKey("");
+    setLoginErr(null);
   };
+
+  if (!auth) {
+    return (
+      <div className="login-shell">
+        <form className="login-card" onSubmit={handleLogin}>
+          <div>
+            <h1 className="login-title">Co-pilot Control Plane</h1>
+            <p className="login-sub">Human-in-the-Loop Operations</p>
+          </div>
+
+          {loginErr && <div className="alert alert-err" style={{ marginBottom: 0 }}>{loginErr}</div>}
+
+          <div className="field-group">
+            <label className="field-label">Backend API URL</label>
+            <input
+              value={apiBaseUrl}
+              onChange={(e) => setApiBaseUrl(e.target.value)}
+              placeholder="https://<service>.onrender.com hoặc http://localhost:8080"
+            />
+          </div>
+
+          <div className="field-group">
+            <label className="field-label">Phương thức xác thực</label>
+            <select value={mode} onChange={(e) => setMode(e.target.value as "basic" | "apikey")}>
+              <option value="basic">HTTP Basic Auth (Username / Password)</option>
+              <option value="apikey">X-Admin-Key</option>
+            </select>
+          </div>
+
+          {mode === "basic" ? (
+            <>
+              <div className="field-group">
+                <label className="field-label">Username</label>
+                <input
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  placeholder="admin"
+                  required
+                />
+              </div>
+              <div className="field-group">
+                <label className="field-label">Password</label>
+                <input
+                  type="password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="ADMIN_PASSWORD"
+                  required
+                />
+              </div>
+            </>
+          ) : (
+            <div className="field-group">
+              <label className="field-label">Admin API Key</label>
+              <input
+                type="password"
+                value={apiKey}
+                onChange={(e) => setApiKey(e.target.value)}
+                placeholder="ADMIN_API_KEY"
+                required
+              />
+            </div>
+          )}
+
+          <div className="row">
+            <div className="field-group" style={{ flex: 1 }}>
+              <label className="field-label">Role</label>
+              <select value={role} onChange={(e) => setRole(e.target.value as AuthConfig["role"])}>
+                <option value="OWNER">OWNER</option>
+                <option value="ADMIN">ADMIN</option>
+                <option value="OPERATOR">OPERATOR</option>
+                <option value="VIEWER">VIEWER</option>
+              </select>
+            </div>
+            <div className="field-group" style={{ width: 110 }}>
+              <label className="field-label">Tenant ID</label>
+              <input value={tenantId} onChange={(e) => setTenantId(e.target.value)} placeholder="1" />
+            </div>
+          </div>
+
+          <button type="submit" className="btn btn-primary" disabled={submitting} style={{ padding: "9px 14px" }}>
+            {submitting ? "Đang xác thực..." : "Đăng nhập"}
+          </button>
+
+          <div className="login-hint">
+            Backend chạy local: điền <code>http://localhost:8080</code> (hoặc mở trực tiếp <code>http://localhost:3000</code>).<br />
+            Backend trên Render: điền <code>https://&lt;service&gt;.onrender.com</code> và thông tin <code>ADMIN_USERNAME</code> / <code>ADMIN_PASSWORD</code>.
+          </div>
+        </form>
+      </div>
+    );
+  }
 
   return (
     <div className="layout">
       <aside className="sidebar">
-        <div className="brand-title">🤖 Co-pilot Agent</div>
-        <div className="brand-sub">React Control Plane • Human-in-the-Loop</div>
+        <div className="brand-title">Co-pilot Agent</div>
+        <div className="brand-sub">Control Plane</div>
 
-        <button className={`nav-btn ${tab === "jobs" ? "active" : ""}`} onClick={() => setTab("jobs")}>
-          📋 Jobs Triage
-        </button>
-        <button className={`nav-btn ${tab === "collectors" ? "active" : ""}`} onClick={() => setTab("collectors")}>
-          📡 Collectors &amp; KPI
-        </button>
-        <button className={`nav-btn ${tab === "goals" ? "active" : ""}`} onClick={() => setTab("goals")}>
-          🎯 /goal Planner
-        </button>
-        <button className={`nav-btn ${tab === "policy" ? "active" : ""}`} onClick={() => setTab("policy")}>
-          🧠 Policy &amp; YAML Diff
-        </button>
-        <button className={`nav-btn ${tab === "audit" ? "active" : ""}`} onClick={() => setTab("audit")}>
-          🛡 Audit &amp; Ops
-        </button>
-        <button className={`nav-btn ${tab === "delivery" ? "active" : ""}`} onClick={() => setTab("delivery")}>
-          📦 Delivery Workspaces
-        </button>
+        {NAV_ITEMS.map((item) => (
+          <button
+            key={item.id}
+            className={`nav-btn ${tab === item.id ? "active" : ""}`}
+            onClick={() => setTab(item.id)}
+          >
+            {item.label}
+          </button>
+        ))}
 
-        <div style={{ marginTop: "auto", paddingTop: 16, borderTop: "1px solid var(--border)" }}>
-          <div className="muted" style={{ marginBottom: 8 }}>
-            Tenant #{auth?.tenantId ?? "1"} • Role: <b>{auth?.role ?? "-"}</b>
+        <div style={{ marginTop: "auto", paddingTop: 14, borderTop: "1px solid var(--border)" }}>
+          <div className="muted" style={{ marginBottom: 8, padding: "0 4px" }}>
+            Tenant #{auth.tenantId} / {auth.role}
           </div>
           <button className="btn btn-sm" style={{ width: "100%" }} onClick={handleLogout}>
-            🔐 Đổi tài khoản / Logout
+            Đăng xuất
           </button>
         </div>
       </aside>
@@ -86,41 +200,6 @@ export default function App() {
         {tab === "audit" && <AuditLogsPage />}
         {tab === "delivery" && <DeliveryPage />}
       </main>
-
-      {showLogin && (
-        <div className="modal-backdrop">
-          <form className="modal-card" onSubmit={handleLogin}>
-            <h3>🔐 Đăng nhập Control Plane</h3>
-            <select value={mode} onChange={(e) => setMode(e.target.value as "basic" | "apikey")}>
-              <option value="basic">HTTP Basic Auth</option>
-              <option value="apikey">X-Admin-Key</option>
-            </select>
-            {mode === "basic" ? (
-              <>
-                <input value={username} onChange={(e) => setUsername(e.target.value)} placeholder="Username" required />
-                <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Password" required />
-              </>
-            ) : (
-              <input type="password" value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder="X-Admin-Key" required />
-            )}
-            <div className="row">
-              <select value={role} onChange={(e) => setRole(e.target.value as AuthConfig["role"])}>
-                <option value="OWNER">OWNER</option>
-                <option value="ADMIN">ADMIN</option>
-                <option value="OPERATOR">OPERATOR</option>
-                <option value="VIEWER">VIEWER</option>
-              </select>
-              <input value={tenantId} onChange={(e) => setTenantId(e.target.value)} placeholder="Tenant ID" style={{ width: 100 }} />
-            </div>
-            <input
-              value={apiBaseUrl}
-              onChange={(e) => setApiBaseUrl(e.target.value)}
-              placeholder="Backend URL (để trống nếu cùng domain, vd: https://xxx.onrender.com)"
-            />
-            <button type="submit" className="btn btn-primary">Đăng nhập</button>
-          </form>
-        </div>
-      )}
     </div>
   );
 }

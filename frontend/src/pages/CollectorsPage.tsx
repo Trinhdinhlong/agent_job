@@ -41,7 +41,7 @@ export function CollectorsPage() {
       setKpi(k);
       setGate(g);
     } catch (e: unknown) {
-      setMsg(String(e));
+      setMsg(e instanceof Error ? e.message : String(e));
     }
   };
 
@@ -54,10 +54,10 @@ export function CollectorsPage() {
     setBusy(true);
     try {
       const res = await apiFetch<{ totalFetched: number; totalSkippedDuplicate: number }>("/api/admin/scan-now", { method: "POST" });
-      setMsg(`Scan xong: fetched=${res.totalFetched}, deduped=${res.totalSkippedDuplicate}`);
+      setMsg(`Scan hoàn tất: fetched=${res.totalFetched}, deduped=${res.totalSkippedDuplicate}`);
       await load();
     } catch (e: unknown) {
-      setMsg(String(e));
+      setMsg(e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(false);
     }
@@ -76,14 +76,14 @@ export function CollectorsPage() {
 
   return (
     <div>
-      <div className="between">
-        <h1>📡 Collector Health &amp; Gate Review</h1>
+      <div className="between" style={{ marginBottom: 16 }}>
+        <h1 style={{ margin: 0 }}>Collectors &amp; KPI</h1>
         <div className="row">
           <button className="btn" onClick={() => void toggleDryRun()}>
             Mode: {kpi?.dryRun ? "DRY-RUN" : "LIVE"}
           </button>
           <button className="btn btn-primary" disabled={busy} onClick={() => void triggerScan()}>
-            ⚡ Scan Now
+            Scan Now
           </button>
         </div>
       </div>
@@ -127,7 +127,7 @@ export function CollectorsPage() {
                 const m = kpi.jobsBySource[src];
                 return (
                   <tr key={src}>
-                    <td><strong>{src}</strong></td>
+                    <td style={{ fontWeight: 500 }}>{src}</td>
                     <td><span className={`badge ${st.enabled ? "badge-ok" : "badge-warn"}`}>{st.enabled ? "ENABLED" : "DISABLED"}</span></td>
                     <td>{st.zeroJobStreak}</td>
                     <td>{m ? `${m.fetched} / ${m.deduped} / ${m.filteredOut} / ${m.scored} / ${m.notified}` : "-"}</td>

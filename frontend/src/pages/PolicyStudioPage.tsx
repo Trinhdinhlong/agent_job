@@ -52,7 +52,7 @@ export function PolicyStudioPage() {
         setToId(String(list[0].id));
       }
     } catch (e: unknown) {
-      setMsg({ type: "err", text: String(e) });
+      setMsg({ type: "err", text: e instanceof Error ? e.message : String(e) });
     }
   };
 
@@ -76,7 +76,7 @@ export function PolicyStudioPage() {
       setMsg({ type: "ok", text: "Đã tạo bản DRAFT mới (chưa ACTIVE)" });
       await load();
     } catch (err: unknown) {
-      setMsg({ type: "err", text: String(err) });
+      setMsg({ type: "err", text: err instanceof Error ? err.message : String(err) });
     }
   };
 
@@ -90,7 +90,7 @@ export function PolicyStudioPage() {
       setMsg({ type: "ok", text: `Đã kích hoạt v${res.version_number} (Guardrail Eval ${res.evalGuardrailPassRate}%)` });
       await load();
     } catch (err: unknown) {
-      setMsg({ type: "err", text: String(err) });
+      setMsg({ type: "err", text: err instanceof Error ? err.message : String(err) });
     }
   };
 
@@ -104,7 +104,7 @@ export function PolicyStudioPage() {
       setMsg({ type: "ok", text: `Rollback thành công -> ACTIVE v${res.versionNumber}` });
       await load();
     } catch (err: unknown) {
-      setMsg({ type: "err", text: String(err) });
+      setMsg({ type: "err", text: err instanceof Error ? err.message : String(err) });
     }
   };
 
@@ -113,7 +113,7 @@ export function PolicyStudioPage() {
       const res = await apiFetch<{ id: number; guardrailPassRate: number; decisionAccuracy: number }>("/api/admin/eval-run", { method: "POST" });
       setMsg({ type: "ok", text: `Eval #${res.id}: guardrail=${res.guardrailPassRate}%, accuracy=${res.decisionAccuracy}%` });
     } catch (err: unknown) {
-      setMsg({ type: "err", text: String(err) });
+      setMsg({ type: "err", text: err instanceof Error ? err.message : String(err) });
     }
   };
 
@@ -123,9 +123,9 @@ export function PolicyStudioPage() {
 
   return (
     <div>
-      <div className="between">
-        <h1>🧠 Policy Studio &amp; Config Versions</h1>
-        <button className="btn btn-primary" onClick={() => void runEval()}>🧪 Run Golden Eval</button>
+      <div className="between" style={{ marginBottom: 16 }}>
+        <h1 style={{ margin: 0 }}>Policy &amp; YAML Diff</h1>
+        <button className="btn btn-primary" onClick={() => void runEval()}>Run Golden Eval</button>
       </div>
       {msg && <div className={`alert ${msg.type === "ok" ? "alert-ok" : "alert-err"}`}>{msg.text}</div>}
 
@@ -135,7 +135,7 @@ export function PolicyStudioPage() {
         <input type="number" value={notifyTh} onChange={(e) => setNotifyTh(e.target.value)} placeholder="notify (0-100)" style={{ width: 120 }} />
         <input type="number" value={draftTh} onChange={(e) => setDraftTh(e.target.value)} placeholder="draft (0-100)" style={{ width: 120 }} />
         <input value={summary} onChange={(e) => setSummary(e.target.value)} placeholder="Change summary" required style={{ flex: 1 }} />
-        <button type="submit" className="btn btn-primary">📝 Tạo DRAFT</button>
+        <button type="submit" className="btn btn-primary">Tạo DRAFT</button>
       </form>
 
       <div className="card">
@@ -149,7 +149,7 @@ export function PolicyStudioPage() {
               <tr key={v.id}>
                 <td>v{v.versionNumber}</td>
                 <td><span className={`badge ${v.status === "ACTIVE" ? "badge-ok" : "badge-info"}`}>{v.status}</span></td>
-                <td><code>{v.contentSha256?.slice(0, 12)}…</code></td>
+                <td><code>{v.contentSha256?.slice(0, 12)}...</code></td>
                 <td>{v.changeSummary}</td>
                 <td><code>{v.createdBy}</code></td>
                 <td>
@@ -157,7 +157,7 @@ export function PolicyStudioPage() {
                     <button className="btn btn-sm btn-primary" onClick={() => void approveActivate(v)}>Approve &amp; Activate</button>
                   )}
                   {(v.status === "SUPERSEDED" || v.status === "ROLLED_BACK") && (
-                    <button className="btn btn-sm" onClick={() => void rollback(v)}>↩ Rollback</button>
+                    <button className="btn btn-sm" onClick={() => void rollback(v)}>Rollback</button>
                   )}
                   {v.status === "ACTIVE" && <span className="muted">Current ACTIVE</span>}
                 </td>
@@ -170,12 +170,12 @@ export function PolicyStudioPage() {
       {versions.length > 0 && (
         <div className="card">
           <div className="between">
-            <h3>🔍 YAML Diff giữa 2 phiên bản</h3>
+            <h3>YAML Diff</h3>
             <div className="row">
               <select value={fromId} onChange={(e) => setFromId(e.target.value)}>
                 {versions.map((v) => <option key={v.id} value={v.id}>v{v.versionNumber} ({v.status})</option>)}
               </select>
-              <span>→</span>
+              <span className="muted">-&gt;</span>
               <select value={toId} onChange={(e) => setToId(e.target.value)}>
                 {versions.map((v) => <option key={v.id} value={v.id}>v{v.versionNumber} ({v.status})</option>)}
               </select>

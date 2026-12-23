@@ -31,7 +31,7 @@ export function AuditLogsPage() {
       const data = await apiFetch<{ content: AuditLog[] }>(`/api/admin/audit-logs?${qs.toString()}`);
       setLogs(data.content);
     } catch (e: unknown) {
-      setMsg({ type: "err", text: String(e) });
+      setMsg({ type: "err", text: e instanceof Error ? e.message : String(e) });
     }
   };
 
@@ -50,7 +50,7 @@ export function AuditLogsPage() {
         text: `Retention DRY-RUN: rawHtml=${res.prunedRawHtmlFiles}, inactiveJobs=${res.prunedInactiveJobDescriptions}, archiveAudit=${res.archivedAuditRows}`
       });
     } catch (e: unknown) {
-      setMsg({ type: "err", text: String(e) });
+      setMsg({ type: "err", text: e instanceof Error ? e.message : String(e) });
     }
   };
 
@@ -63,10 +63,10 @@ export function AuditLogsPage() {
         body: JSON.stringify({ secretName, newValue: secretVal })
       });
       setSecretVal("");
-      setMsg({ type: "ok", text: `Rotated ${res.secretName} (fingerprint=${res.newFingerprintPrefix}…)` });
+      setMsg({ type: "ok", text: `Rotated ${res.secretName} (fingerprint=${res.newFingerprintPrefix}...)` });
       await load();
     } catch (err: unknown) {
-      setMsg({ type: "err", text: String(err) });
+      setMsg({ type: "err", text: err instanceof Error ? err.message : String(err) });
     }
   };
 
@@ -74,18 +74,18 @@ export function AuditLogsPage() {
 
   return (
     <div>
-      <h1>🛡 Audit Logs (Read-Only Append-Only) &amp; Ops</h1>
+      <h1>Audit &amp; Ops</h1>
       {msg && <div className={`alert ${msg.type === "ok" ? "alert-ok" : "alert-err"}`}>{msg.text}</div>}
 
       <div className="grid-2">
         <div className="card">
           <h3>Data Retention (Dry-Run)</h3>
-          <p className="muted">Kiểm tra số bản ghi quá hạn (không xóa `audit_logs`, không chạm job active).</p>
-          <button className="btn" onClick={() => void runRetentionDryRun()}>🧹 Chạy Retention Dry-Run</button>
+          <p className="muted">Kiểm tra số bản ghi quá hạn (không xóa audit_logs, không chạm job active).</p>
+          <button className="btn" onClick={() => void runRetentionDryRun()}>Chạy Retention Dry-Run</button>
         </div>
 
         <form className="card" onSubmit={rotateSecret}>
-          <h3>Zero-Downtime Secret Rotation (OWNER/ADMIN)</h3>
+          <h3>Zero-Downtime Secret Rotation</h3>
           <div className="row">
             <select value={secretName} onChange={(e) => setSecretName(e.target.value)}>
               <option value="ADMIN_API_KEY">ADMIN_API_KEY (Dual-Key)</option>
@@ -93,7 +93,7 @@ export function AuditLogsPage() {
               <option value="TELEGRAM_BOT_TOKEN">TELEGRAM_BOT_TOKEN</option>
             </select>
             <input type="password" value={secretVal} onChange={(e) => setSecretVal(e.target.value)} placeholder="New secret (>=8 chars)" required />
-            <button type="submit" className="btn btn-danger">🔑 Rotate</button>
+            <button type="submit" className="btn btn-danger">Rotate</button>
           </div>
         </form>
       </div>
@@ -101,7 +101,7 @@ export function AuditLogsPage() {
       <div className="card row">
         <input value={action} onChange={(e) => setAction(e.target.value)} placeholder="Action (VD: POLICY_ROLLBACK)" />
         <input value={actorFilter} onChange={(e) => setActorFilter(e.target.value)} placeholder="Actor" />
-        <button className="btn btn-primary" onClick={() => void load()}>🔍 Lọc</button>
+        <button className="btn btn-primary" onClick={() => void load()}>Lọc</button>
       </div>
 
       <div className="card">
@@ -117,8 +117,8 @@ export function AuditLogsPage() {
                 <td><span className="badge badge-info">{a.action}</span></td>
                 <td>{a.targetType} #{a.targetId}</td>
                 <td>
-                  <div className="muted">B: <code>{a.beforeHash ? a.beforeHash.slice(0, 10) + "…" : "-"}</code></div>
-                  <div className="muted">A: <code>{a.afterHash ? a.afterHash.slice(0, 10) + "…" : "-"}</code></div>
+                  <div className="muted">B: <code>{a.beforeHash ? a.beforeHash.slice(0, 10) + "..." : "-"}</code></div>
+                  <div className="muted">A: <code>{a.afterHash ? a.afterHash.slice(0, 10) + "..." : "-"}</code></div>
                 </td>
                 <td><pre className="pre">{a.details}</pre></td>
               </tr>
