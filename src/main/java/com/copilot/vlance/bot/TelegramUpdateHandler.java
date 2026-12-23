@@ -143,6 +143,8 @@ public class TelegramUpdateHandler {
                     /learn_draft &lt;jobId&gt; | &lt;bản chào giá đã sửa&gt; — Lưu văn phong thật để AI học
                     /start_job &lt;jobId&gt; — Phân rã milestone &amp; khởi tạo workspace SPEC.md / DELIVERY_CHECKLIST.md
                     /resume_worker [ghi chú sửa] — Cho phép Local Delivery Worker tiếp tục sau khi bạn xác thực/nghiệm thu
+                    /approve_worker — Đồng ý cấp quyền truy cập app/thư mục cho Agent
+                    /deny_worker [lý do] — Từ chối quyền (Agent tự tìm hướng giải quyết khác)
                     /pause_worker — Tạm dừng Local Delivery Worker ngay lập tức
                     /goal &lt;mục tiêu + ràng buộc&gt; — Lập kế hoạch tự động tìm việc (TTL 7 ngày)
                     /kpi hoặc /status — Xem KPI 7 ngày &amp; trạng thái ngân sách LLM hôm nay
@@ -184,6 +186,27 @@ public class TelegramUpdateHandler {
                     "Đã gửi lệnh <b>TIẾP TỤC</b> cho Local Delivery Worker (Trạng thái: <code>"
                             + st.get("status") + "</code>"
                             + (note.isBlank() ? "" : " | Ghi chú: " + formatter.escape(note)) + ").", null);
+            return;
+        }
+
+        if (text.startsWith("/approve_worker")) {
+            if (deliveryWorkerControlService != null) {
+                Map<String, Object> st = deliveryWorkerControlService.decideApproval(true, null, "telegram:" + chatId);
+                apiClient.sendHtmlMessage(chatId,
+                        "Đã <b>ĐỒNG Ý</b> cấp quyền <code>" + formatter.escape(String.valueOf(st.get("approvalTarget")))
+                                + "</code>. Agent đang tiếp tục chạy.", null);
+            }
+            return;
+        }
+
+        if (text.startsWith("/deny_worker")) {
+            if (deliveryWorkerControlService != null) {
+                String reason = text.length() > 12 ? text.substring(12).trim() : "";
+                Map<String, Object> st = deliveryWorkerControlService.decideApproval(false, reason, "telegram:" + chatId);
+                apiClient.sendHtmlMessage(chatId,
+                        "Đã <b>TỪ CHỐI</b> quyền <code>" + formatter.escape(String.valueOf(st.get("approvalTarget")))
+                                + "</code>. Agent sẽ không truy cập và tự tìm hướng giải quyết khác.", null);
+            }
             return;
         }
 

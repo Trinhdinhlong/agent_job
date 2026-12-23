@@ -63,6 +63,25 @@ public class DeliveryWorkerController {
         return ResponseEntity.ok(controlService.resume(note, resolveActor(request)));
     }
 
+    @PostMapping("/request-approval")
+    public ResponseEntity<Map<String, Object>> requestApproval(@RequestBody Map<String, Object> body) {
+        Long jobId = body.get("jobId") == null ? null : Long.valueOf(String.valueOf(body.get("jobId")));
+        Long milestoneId = body.get("milestoneId") == null ? null : Long.valueOf(String.valueOf(body.get("milestoneId")));
+        String type = body.get("type") == null ? "APP_COMMAND" : String.valueOf(body.get("type"));
+        String target = body.get("target") == null ? "" : String.valueOf(body.get("target"));
+        String reason = body.get("reason") == null ? "" : String.valueOf(body.get("reason"));
+        return ResponseEntity.ok(controlService.requestApproval(jobId, milestoneId, type, target, reason));
+    }
+
+    @PostMapping("/approval-decision")
+    public ResponseEntity<Map<String, Object>> decideApproval(@RequestBody Map<String, Object> body,
+                                                              HttpServletRequest request) {
+        boolean approved = "APPROVED".equalsIgnoreCase(String.valueOf(body.get("decision")))
+                || Boolean.TRUE.equals(body.get("approved"));
+        String note = body.get("note") == null ? null : String.valueOf(body.get("note"));
+        return ResponseEntity.ok(controlService.decideApproval(approved, note, resolveActor(request)));
+    }
+
     @PostMapping("/heartbeat")
     public ResponseEntity<Map<String, Object>> heartbeat(@RequestBody Map<String, Object> body) {
         String status = body.get("status") == null ? null : String.valueOf(body.get("status"));

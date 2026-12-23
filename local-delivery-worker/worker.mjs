@@ -78,6 +78,38 @@ async function pauseAndWaitForHuman(jobId, milestoneId, reason, kind = "HUMAN") 
   }
 }
 
+async function requestExplicitApproval(jobId, milestoneId, type, target, reason, approvedCache) {
+  const cacheKey = `${type}:${target}`;
+  if (approvedCache.has(cacheKey)) {
+    return { approved: true, note: "" };
+  }
+  console.log(`[worker] REQUESTING APPROVAL (${type}): ${target}`);
+  await api("POST", "/api/admin/delivery-worker/request-approval", {
+    jobId,
+    milestoneId,
+    type,
+    target,
+    reason
+  });
+
+  while (true) {
+    await new Promise((r) => setTimeout(r, POLL_MS));
+    const st = await api("GET", "/api/admin/delivery-worker/state");
+    if (!st.allowed) {
+      throw new Error("Người dùng đã tắt quyền Agent tự làm việc.");
+    }
+    if (st.approvalDecision === "APPROVED") {
+      approvedCache.add(cacheKey);
+      await heartbeat("RUNNING", `Đã được bạn đồng ý quyền (${type}): ${target}`);
+      return { approved: true, note: st.approvalNote || "" };
+    }
+    if (st.approvalDecision === "DENIED") {
+      await heartbeat("RUNNING", `Bạn từ chối (${type}): ${target} — Agent tự tìm hướng giải quyết khác...`);
+      return { approved: false, note: st.approvalNote || "Người dùng từ chối cấp quyền." };
+    }
+  }
+}
+
 function listWorkspaceFiles(dir, baseDir = dir, depth = 0) {
   if (depth > 4 || !fs.existsSync(dir)) return [];
   const entries = fs.readdirSync(dir, { withFileTypes: true });
@@ -152,6 +184,21 @@ Quy tắc cứng:
 `.trim();
 
   let history = initialUserNote ? `Ghi chú/yêu cầu sửa từ người dùng: ${initialUserNote}\n` : "";
+  const approvedCache = new Set();
+
+  // Always ask explicit user permission via Telegram before touching this project folder
+  const folderGate = await requestExplicitApproval(
+    jobId,
+    milestone.id,
+    "FOLDER_ACCESS",
+    wsDir,
+    `Cần quyền đọc/ghi mã nguồn trong thư mục dự án để thực hiện mốc "${milestone.title}".`,
+    approvedCache
+  );
+  if (!folderGate.approved) {
+    await heartbeat("IDLE", `Bạn không cấp quyền truy cập thư mục ${wsDir}. Agent dừng thao tác file.`);
+    return;
+  }
 
   for (let step = 1; step <= MAX_STEPS_PER_MILESTONE; step++) {
     const st = await api("GET", "/api/admin/delivery-worker/state");
@@ -195,6 +242,18 @@ Hãy quyết định bước tiếp theo (${step}/${MAX_STEPS_PER_MILESTONE}).
 
     if (plan.action === "RUN_COMMAND" && plan.command) {
       const safeCmd = validateSafeCommand(plan.command);
+      const cmdGate = await requestExplicitApproval(
+        jobId,
+        milestone.id,
+        "APP_COMMAND",
+        safeCmd,
+        plan.summary || `Chạy lệnh kiểm thử/build cho mốc "${milestone.title}".`,
+        approvedCache
+      );
+      if (!cmdGate.approved) {
+        history += `\n[Step ${step}] APPROVAL_DENIED for command "${safeCmd}" (${cmdGate.note}). TUYỆT ĐỐI KHÔNG dùng app/lệnh này nữa — hãy tự tìm hướng giải quyết khác không cần chạy lệnh bị từ chối.`;
+        continue;
+      }
       await heartbeat("RUNNING", `Chạy kiểm thử trong sandbox: ${safeCmd}`);
       try {
         const { stdout, stderr } = await execAsync(safeCmd, {

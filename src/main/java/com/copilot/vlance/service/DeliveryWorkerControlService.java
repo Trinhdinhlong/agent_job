@@ -27,6 +27,11 @@ public class DeliveryWorkerControlService {
     private final AtomicReference<String> pausedReason = new AtomicReference<>(null);
     private final AtomicReference<Long> pausedMilestoneId = new AtomicReference<>(null);
     private final AtomicReference<String> resumeNote = new AtomicReference<>(null);
+    private final AtomicReference<String> approvalType = new AtomicReference<>(null);
+    private final AtomicReference<String> approvalTarget = new AtomicReference<>(null);
+    private final AtomicReference<String> approvalReason = new AtomicReference<>(null);
+    private final AtomicReference<String> approvalDecision = new AtomicReference<>(null);
+    private final AtomicReference<String> approvalNote = new AtomicReference<>(null);
     private final AtomicReference<String> lastLog = new AtomicReference<>("Sẵn sàng (đang tắt quyền tự làm việc)");
     private final AtomicReference<String> updatedBy = new AtomicReference<>("system");
     private final AtomicReference<Instant> updatedAt = new AtomicReference<>(Instant.now());
@@ -55,6 +60,11 @@ public class DeliveryWorkerControlService {
         m.put("pausedReason", pausedReason.get());
         m.put("pausedMilestoneId", pausedMilestoneId.get());
         m.put("resumeNote", resumeNote.get());
+        m.put("approvalType", approvalType.get());
+        m.put("approvalTarget", approvalTarget.get());
+        m.put("approvalReason", approvalReason.get());
+        m.put("approvalDecision", approvalDecision.get());
+        m.put("approvalNote", approvalNote.get());
         m.put("lastLog", lastLog.get());
         m.put("updatedBy", updatedBy.get());
         m.put("updatedAt", updatedAt.get());
@@ -70,6 +80,7 @@ public class DeliveryWorkerControlService {
             pausedReason.set(null);
             pausedMilestoneId.set(null);
             resumeNote.set(null);
+            clearApprovalFields();
             lastLog.set("Đã tắt quyền Agent tự làm việc trên máy");
         } else {
             lastLog.set("Đã cấp quyền Sandbox (workspaces/) — chờ bạn chọn dự án để Agent chạy");
@@ -89,6 +100,7 @@ public class DeliveryWorkerControlService {
         pausedReason.set(null);
         pausedMilestoneId.set(null);
         resumeNote.set(null);
+        clearApprovalFields();
         lastLog.set("Đã giao dự án #" + jobId + " cho Local Delivery Worker");
         updatedBy.set(actor);
         updatedAt.set(Instant.now());
@@ -132,6 +144,80 @@ public class DeliveryWorkerControlService {
         auditLogService.record(actor, "DELIVERY_WORKER_RESUME", "WORKSPACE",
                 String.valueOf(activeJobId.get()), safeNote == null ? "resumed" : "resumed: " + safeNote);
         return getState();
+    }
+
+    public Map<String, Object> requestApproval(Long jobId, Long milestoneId, String type, String target, String reason) {
+        String safeType = (type == null || type.isBlank()) ? "APP_COMMAND" : type.trim().toUpperCase();
+        String safeTarget = LogMasker.mask(target == null ? "" : target.trim());
+        String safeReason = LogMasker.mask(reason == null || reason.isBlank() ? "Phục vụ thực thi mốc công việc" : reason.trim());
+        if (jobId != null) {
+            activeJobId.set(jobId);
+        }
+        pausedMilestoneId.set(milestoneId);
+        approvalType.set(safeType);
+        approvalTarget.set(safeTarget);
+        approvalReason.set(safeReason);
+        approvalDecision.set("PENDING");
+        approvalNote.set(null);
+        status.set("WAITING_APPROVAL");
+        lastLog.set("Đang xin quyền (" + safeType + "): " + safeTarget);
+        updatedAt.set(Instant.now());
+        lastHeartbeatAt.set(Instant.now());
+        auditLogService.record("local-worker", "DELIVERY_WORKER_APPROVAL_REQUEST", "WORKSPACE",
+                String.valueOf(activeJobId.get()), safeType + " -> " + safeTarget);
+
+        sendTelegramApprovalRequest(activeJobId.get(), milestoneId, safeType, safeTarget, safeReason);
+        return getState();
+    }
+
+    public Map<String, Object> decideApproval(boolean approved, String note, String actor) {
+        String decision = approved ? "APPROVED" : "DENIED";
+        String safeNote = (note == null || note.isBlank()) ? null : LogMasker.mask(note.trim());
+        approvalDecision.set(decision);
+        approvalNote.set(safeNote);
+        status.set(activeJobId.get() != null ? "RUNNING" : "IDLE");
+        lastLog.set((approved ? "Đã ĐỒNG Ý quyền: " : "Đã TỪ CHỐI quyền (tự tìm cách khác): ")
+                + (approvalTarget.get() == null ? "-" : approvalTarget.get()));
+        updatedBy.set(actor);
+        updatedAt.set(Instant.now());
+        auditLogService.record(actor, "DELIVERY_WORKER_APPROVAL_DECISION", "WORKSPACE",
+                String.valueOf(activeJobId.get()), decision + " -> " + approvalTarget.get()
+                        + (safeNote != null ? " (" + safeNote + ")" : ""));
+        return getState();
+    }
+
+    private void clearApprovalFields() {
+        approvalType.set(null);
+        approvalTarget.set(null);
+        approvalReason.set(null);
+        approvalDecision.set(null);
+        approvalNote.set(null);
+    }
+
+    private void sendTelegramApprovalRequest(Long jobId, Long milestoneId, String type, String target, String reason) {
+        String chatId = properties.getTelegram().getChatId();
+        if (!telegramApiClient.isReady() || chatId == null || chatId.isBlank()) {
+            return;
+        }
+        String label = "FOLDER_ACCESS".equals(type) ? "TRUY CẬP THƯ MỤC" : "CHẠY APP / LỆNH";
+        String html = """
+                <b>[XIN QUYỀN TRUY CẬP] Agent cần bạn duyệt trước khi thao tác</b>
+                • Dự án: <code>#%s</code>%s
+                • Loại: <b>%s</b>
+                • Mục tiêu: <code>%s</code>
+                • Lý do: %s
+
+                Trả lời trên Telegram:
+                • <code>/approve_worker</code> — Đồng ý cho phép
+                • <code>/deny_worker [lý do]</code> — Từ chối (Agent sẽ KHÔNG truy cập và tự tìm hướng khác)
+                """.formatted(
+                jobId == null ? "-" : jobId,
+                milestoneId == null ? "" : " | Mốc <code>#" + milestoneId + "</code>",
+                label,
+                formatter.escape(target),
+                formatter.escape(reason)
+        );
+        telegramApiClient.sendHtmlMessage(chatId, html, null);
     }
 
     public Map<String, Object> heartbeat(String newStatus, String logLine, boolean clearResumeNote) {

@@ -26,6 +26,10 @@ interface WorkerState {
   status: string;
   pausedReason?: string | null;
   pausedMilestoneId?: number | null;
+  approvalType?: string | null;
+  approvalTarget?: string | null;
+  approvalReason?: string | null;
+  approvalDecision?: string | null;
   lastLog?: string;
   lastHeartbeatAt?: string | null;
 }
@@ -98,6 +102,25 @@ export function DeliveryPage() {
       setWorker(st);
       setResumeNote("");
       setMsg({ type: "ok", text: "Đã gửi lệnh tiếp tục cho Local Delivery Worker." });
+    } catch (e: unknown) {
+      setMsg({ type: "err", text: e instanceof Error ? e.message : String(e) });
+    }
+  };
+
+  const decideApproval = async (approved: boolean) => {
+    try {
+      const st = await apiFetch<WorkerState>("/api/admin/delivery-worker/approval-decision", {
+        method: "POST",
+        body: JSON.stringify({ decision: approved ? "APPROVED" : "DENIED", note: resumeNote.trim() || undefined })
+      });
+      setWorker(st);
+      setResumeNote("");
+      setMsg({
+        type: "ok",
+        text: approved
+          ? "Đã ĐỒNG Ý cấp quyền. Agent đang tiếp tục chạy."
+          : "Đã TỪ CHỐI quyền. Agent sẽ tự tìm hướng giải quyết khác."
+      });
     } catch (e: unknown) {
       setMsg({ type: "err", text: e instanceof Error ? e.message : String(e) });
     }
@@ -181,6 +204,30 @@ export function DeliveryPage() {
         {worker?.lastLog && (
           <div className="muted" style={{ marginTop: 8 }}>
             Trạng thái gần nhất: <code>{worker.lastLog}</code>
+          </div>
+        )}
+
+        {worker?.status === "WAITING_APPROVAL" && (
+          <div style={{ marginTop: 12, paddingTop: 10, borderTop: "1px solid var(--border)" }}>
+            <div style={{ marginBottom: 6 }}>
+              <b>Agent xin quyền {worker.approvalType === "FOLDER_ACCESS" ? "truy cập thư mục" : "chạy app / lệnh"}:</b>{" "}
+              <code>{worker.approvalTarget}</code>
+            </div>
+            {worker.approvalReason && <div className="muted" style={{ marginBottom: 8 }}>Lý do: {worker.approvalReason}</div>}
+            <div className="row">
+              <input
+                style={{ flex: 1 }}
+                placeholder="Ghi chú (nếu từ chối hoặc gợi ý hướng khác)..."
+                value={resumeNote}
+                onChange={(e) => setResumeNote(e.target.value)}
+              />
+              <button className="btn btn-sm btn-primary" onClick={() => void decideApproval(true)}>
+                Đồng ý cho phép
+              </button>
+              <button className="btn btn-sm" onClick={() => void decideApproval(false)}>
+                Từ chối (tự tìm cách khác)
+              </button>
+            </div>
           </div>
         )}
 
