@@ -104,6 +104,12 @@ public class AdminScanController {
                     || dto.title() == null || dto.title().isBlank() || dto.url() == null || dto.url().isBlank()) {
                 continue;
             }
+            // Guard against category/filter listing URLs being imported as individual jobs
+            if (dto.source() == JobSource.VLANCE
+                    && (dto.url().contains("/viec-lam-freelance") || dto.title().matches(".*\\(\\d+\\)\\s*$"))) {
+                filteredOut++;
+                continue;
+            }
             var res = jobWorkflowService.processJob(dto);
             if (res.deduplicated()) {
                 duplicate++;
