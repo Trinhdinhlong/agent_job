@@ -9,6 +9,7 @@ import com.copilot.vlance.domain.JobStatus;
 import com.copilot.vlance.domain.ScanLog;
 import com.copilot.vlance.domain.SearchGoalEntity;
 import com.copilot.vlance.service.AgentChatService;
+import com.copilot.vlance.service.DeliveryWorkerControlService;
 import com.copilot.vlance.service.DeliveryWorkspaceService;
 import com.copilot.vlance.service.GoalPlannerService;
 import com.copilot.vlance.service.JobManagementService;
@@ -43,10 +44,16 @@ public class TelegramUpdateHandler {
     private final TelegramLinkService telegramLinkService;
     private final CopilotProperties properties;
     private AgentChatService agentChatService;
+    private DeliveryWorkerControlService deliveryWorkerControlService;
 
     @Autowired(required = false)
     public void setAgentChatService(AgentChatService agentChatService) {
         this.agentChatService = agentChatService;
+    }
+
+    @Autowired(required = false)
+    public void setDeliveryWorkerControlService(DeliveryWorkerControlService deliveryWorkerControlService) {
+        this.deliveryWorkerControlService = deliveryWorkerControlService;
     }
 
     public TelegramUpdateHandler(TelegramApiClient apiClient,
@@ -135,6 +142,8 @@ public class TelegramUpdateHandler {
                     /reply &lt;tin khách&gt; hoặc /reply &lt;jobId&gt; | &lt;tin khách&gt; — Phân tích scope-creep &amp; nháp trả lời qua Guard
                     /learn_draft &lt;jobId&gt; | &lt;bản chào giá đã sửa&gt; — Lưu văn phong thật để AI học
                     /start_job &lt;jobId&gt; — Phân rã milestone &amp; khởi tạo workspace SPEC.md / DELIVERY_CHECKLIST.md
+                    /resume_worker [ghi chú sửa] — Cho phép Local Delivery Worker tiếp tục sau khi bạn xác thực/nghiệm thu
+                    /pause_worker — Tạm dừng Local Delivery Worker ngay lập tức
                     /goal &lt;mục tiêu + ràng buộc&gt; — Lập kế hoạch tự động tìm việc (TTL 7 ngày)
                     /kpi hoặc /status — Xem KPI 7 ngày &amp; trạng thái ngân sách LLM hôm nay
                     /stats — Thống kê theo nền tảng &amp; trạng thái
@@ -161,6 +170,28 @@ public class TelegramUpdateHandler {
 
         if (text.startsWith("/start_job")) {
             handleStartJobCommand(chatId, text.length() > 10 ? text.substring(10).trim() : "");
+            return;
+        }
+
+        if (text.startsWith("/resume_worker")) {
+            if (deliveryWorkerControlService == null) {
+                apiClient.sendHtmlMessage(chatId, "Local Delivery Worker chưa được kích hoạt trên máy chủ.", null);
+                return;
+            }
+            String note = text.length() > 14 ? text.substring(14).trim() : "";
+            Map<String, Object> st = deliveryWorkerControlService.resume(note, "telegram:" + chatId);
+            apiClient.sendHtmlMessage(chatId,
+                    "Đã gửi lệnh <b>TIẾP TỤC</b> cho Local Delivery Worker (Trạng thái: <code>"
+                            + st.get("status") + "</code>"
+                            + (note.isBlank() ? "" : " | Ghi chú: " + formatter.escape(note)) + ").", null);
+            return;
+        }
+
+        if (text.startsWith("/pause_worker")) {
+            if (deliveryWorkerControlService != null) {
+                deliveryWorkerControlService.setPermission(false, "telegram:" + chatId);
+            }
+            apiClient.sendHtmlMessage(chatId, "Đã <b>TẮT QUYỀN & TẠM DỪNG</b> Local Delivery Worker ngay lập tức.", null);
             return;
         }
 

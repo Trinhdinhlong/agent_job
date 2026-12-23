@@ -20,16 +20,32 @@ interface WorkspaceItem {
   milestones: Milestone[];
 }
 
+interface WorkerState {
+  allowed: boolean;
+  activeJobId: number | null;
+  status: string;
+  pausedReason?: string | null;
+  pausedMilestoneId?: number | null;
+  lastLog?: string;
+  lastHeartbeatAt?: string | null;
+}
+
 export function DeliveryPage() {
   const [items, setItems] = useState<WorkspaceItem[]>([]);
+  const [worker, setWorker] = useState<WorkerState | null>(null);
+  const [resumeNote, setResumeNote] = useState("");
   const [newTitle, setNewTitle] = useState<Record<number, string>>({});
   const [notes, setNotes] = useState<Record<number, string>>({});
   const [msg, setMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
 
   const load = async () => {
     try {
-      const data = await apiFetch<WorkspaceItem[]>("/api/admin/delivery/workspaces");
+      const [data, st] = await Promise.all([
+        apiFetch<WorkspaceItem[]>("/api/admin/delivery/workspaces"),
+        apiFetch<WorkerState>("/api/admin/delivery-worker/state").catch(() => null)
+      ]);
       setItems(data);
+      if (st) setWorker(st);
     } catch (e: unknown) {
       setMsg({ type: "err", text: e instanceof Error ? e.message : String(e) });
     }
@@ -37,7 +53,55 @@ export function DeliveryPage() {
 
   useEffect(() => {
     void load();
+    const timer = setInterval(() => {
+      void apiFetch<WorkerState>("/api/admin/delivery-worker/state")
+        .then((st) => setWorker(st))
+        .catch(() => {});
+    }, 5000);
+    return () => clearInterval(timer);
   }, []);
+
+  const toggleWorkerPermission = async (enable: boolean) => {
+    try {
+      const st = await apiFetch<WorkerState>("/api/admin/delivery-worker/permission", {
+        method: "POST",
+        body: JSON.stringify({ allowed: enable })
+      });
+      setWorker(st);
+      setMsg({
+        type: "ok",
+        text: enable
+          ? "Đã bật quyền cho Agent tự làm việc trong thư mục dự án (workspaces/)."
+          : "Đã tắt quyền Agent tự làm việc trên máy."
+      });
+    } catch (e: unknown) {
+      setMsg({ type: "err", text: e instanceof Error ? e.message : String(e) });
+    }
+  };
+
+  const runJobWithWorker = async (jobId: number) => {
+    try {
+      const st = await apiFetch<WorkerState>(`/api/admin/delivery-worker/run/${jobId}`, { method: "POST" });
+      setWorker(st);
+      setMsg({ type: "ok", text: `Đã giao dự án #${jobId} cho Local Delivery Worker chạy trong sandbox.` });
+    } catch (e: unknown) {
+      setMsg({ type: "err", text: e instanceof Error ? e.message : String(e) });
+    }
+  };
+
+  const resumeWorker = async () => {
+    try {
+      const st = await apiFetch<WorkerState>("/api/admin/delivery-worker/resume", {
+        method: "POST",
+        body: JSON.stringify({ note: resumeNote.trim() || undefined })
+      });
+      setWorker(st);
+      setResumeNote("");
+      setMsg({ type: "ok", text: "Đã gửi lệnh tiếp tục cho Local Delivery Worker." });
+    } catch (e: unknown) {
+      setMsg({ type: "err", text: e instanceof Error ? e.message : String(e) });
+    }
+  };
 
   const tickDone = async (milestoneId: number) => {
     await apiFetch(`/api/admin/delivery/milestones/${milestoneId}`, {
@@ -93,6 +157,54 @@ export function DeliveryPage() {
       <h1>Bàn giao dự án</h1>
       {msg && <div className={`alert ${msg.type === "ok" ? "alert-ok" : "alert-err"}`}>{msg.text}</div>}
 
+      <div className="card">
+        <div className="between">
+          <div>
+            <h3>Quyền Agent tự làm việc trên máy (Sandbox workspaces/)</h3>
+            <div className="muted" style={{ marginTop: 4 }}>
+              Agent chỉ được thao tác file &amp; chạy test bên trong thư mục dự án đã chốt. Gặp bước cần xác thực con người hoặc cần bạn nghiệm thu, Agent sẽ tạm dừng và báo qua Telegram.
+            </div>
+          </div>
+          <div className="row">
+            <span className={`badge ${worker?.allowed ? "badge-ok" : "badge-info"}`}>
+              {worker?.allowed ? `Đang bật (${worker.status})` : "Đang tắt"}
+            </span>
+            <button
+              className={`btn btn-sm ${worker?.allowed ? "" : "btn-primary"}`}
+              onClick={() => void toggleWorkerPermission(!worker?.allowed)}
+            >
+              {worker?.allowed ? "Tắt quyền tự làm việc" : "Cho phép Agent tự làm việc"}
+            </button>
+          </div>
+        </div>
+
+        {worker?.lastLog && (
+          <div className="muted" style={{ marginTop: 8 }}>
+            Trạng thái gần nhất: <code>{worker.lastLog}</code>
+          </div>
+        )}
+
+        {(worker?.status === "PAUSED_FOR_HUMAN" || worker?.status === "WAITING_QA") && (
+          <div style={{ marginTop: 12, paddingTop: 10, borderTop: "1px solid var(--border)" }}>
+            <div style={{ marginBottom: 8 }}>
+              <b>{worker.status === "WAITING_QA" ? "Đang chờ bạn nghiệm thu:" : "Đang chờ bạn xác thực:"}</b>{" "}
+              {worker.pausedReason}
+            </div>
+            <div className="row">
+              <input
+                style={{ flex: 1 }}
+                placeholder="Ghi chú sửa lại (bỏ trống nếu đã xử lý xong / đạt nghiệm thu)..."
+                value={resumeNote}
+                onChange={(e) => setResumeNote(e.target.value)}
+              />
+              <button className="btn btn-sm btn-primary" onClick={() => void resumeWorker()}>
+                Tiếp tục chạy (Resume)
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+
       {items.map(({ workspace: ws, milestones }) => {
         const done = milestones.filter((m) => m.status === "DONE").length;
         const pct = milestones.length === 0 ? 0 : Math.round((done * 1000) / milestones.length) / 10;
@@ -102,6 +214,13 @@ export function DeliveryPage() {
               <h3>Dự án #{ws.job.id}: {ws.job.title}</h3>
               <div className="row">
                 <span className="badge badge-info">{ws.workspaceStatus === "COMPLETED" ? "Hoàn thành" : ws.workspaceStatus === "IN_REVIEW" ? "Đang nghiệm thu" : "Đang làm"}</span>
+                <button
+                  className="btn btn-sm btn-primary"
+                  disabled={!worker?.allowed}
+                  onClick={() => void runJobWithWorker(ws.job.id)}
+                >
+                  Cho Agent làm dự án này
+                </button>
                 <button className="btn btn-sm" onClick={() => void copyHandoff(ws.job.id)}>Sao chép tóm tắt bàn giao</button>
               </div>
             </div>
