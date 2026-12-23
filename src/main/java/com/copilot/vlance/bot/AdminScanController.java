@@ -40,6 +40,8 @@ public class AdminScanController {
     private static final int MAX_IMPORT_BATCH = 50;
 
     private final AtomicBoolean browserAgentAllowed = new AtomicBoolean(false);
+    private final AtomicBoolean browserScanRequested = new AtomicBoolean(false);
+    private final AtomicReference<String> browserLastStatus = new AtomicReference<>("Sẵn sàng");
     private final AtomicReference<String> browserPermUpdatedBy = new AtomicReference<>("system");
     private final AtomicReference<Instant> browserPermUpdatedAt = new AtomicReference<>(Instant.now());
 
@@ -161,6 +163,8 @@ public class AdminScanController {
     public Map<String, Object> getBrowserAgentPermission() {
         Map<String, Object> res = new LinkedHashMap<>();
         res.put("allowed", browserAgentAllowed.get());
+        res.put("scanRequested", browserScanRequested.get());
+        res.put("lastStatus", browserLastStatus.get());
         res.put("updatedBy", browserPermUpdatedBy.get());
         res.put("updatedAt", browserPermUpdatedAt.get());
         return res;
@@ -172,10 +176,40 @@ public class AdminScanController {
         boolean allowed = body != null && Boolean.TRUE.equals(body.get("allowed"));
         String actor = resolveActor(request);
         browserAgentAllowed.set(allowed);
+        if (!allowed) {
+            browserScanRequested.set(false);
+            browserLastStatus.set("Đã tắt quyền tự thao tác");
+        } else {
+            browserLastStatus.set("Đã cấp quyền — chờ bấm Quét vLance");
+        }
         browserPermUpdatedBy.set(actor);
         browserPermUpdatedAt.set(Instant.now());
         auditLogService.record(actor, "BROWSER_AGENT_PERMISSION", "COLLECTOR", "LOCAL_BROWSER",
                 "allowed=" + allowed);
+        return getBrowserAgentPermission();
+    }
+
+    @PostMapping("/browser-agent/trigger")
+    public ResponseEntity<Map<String, Object>> triggerBrowserScan(HttpServletRequest request) {
+        if (!browserAgentAllowed.get()) {
+            return ResponseEntity.status(HttpStatus.CONFLICT)
+                    .body(Map.of("error", "Hãy bật nút 'Tự thao tác trình duyệt' trước khi bấm Quét vLance."));
+        }
+        String actor = resolveActor(request);
+        browserScanRequested.set(true);
+        browserLastStatus.set("Đã gửi lệnh quét vLance — đang chờ Local Browser Agent chạy...");
+        browserPermUpdatedBy.set(actor);
+        browserPermUpdatedAt.set(Instant.now());
+        auditLogService.record(actor, "BROWSER_AGENT_TRIGGER", "COLLECTOR", "LOCAL_BROWSER", "scanRequested=true");
+        return ResponseEntity.ok(getBrowserAgentPermission());
+    }
+
+    @PostMapping("/browser-agent/ack")
+    public Map<String, Object> ackBrowserScan(@RequestBody(required = false) Map<String, String> body) {
+        browserScanRequested.set(false);
+        String status = body == null ? "Hoàn tất lượt quét vLance" : body.getOrDefault("status", "Hoàn tất lượt quét vLance");
+        browserLastStatus.set(status);
+        browserPermUpdatedAt.set(Instant.now());
         return getBrowserAgentPermission();
     }
 

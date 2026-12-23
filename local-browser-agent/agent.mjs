@@ -76,7 +76,7 @@ function buildAuthHeaders() {
   return headers;
 }
 
-async function checkBrowserAgentPermission() {
+async function fetchBrowserAgentState() {
   const resp = await fetch(`${BACKEND_URL}/api/admin/browser-agent/permission`, {
     method: "GET",
     headers: buildAuthHeaders()
@@ -84,8 +84,19 @@ async function checkBrowserAgentPermission() {
   if (!resp.ok) {
     throw new Error(`Không kiểm tra được quyền tự thao tác từ Backend (HTTP ${resp.status})`);
   }
-  const data = await resp.json();
-  return Boolean(data.allowed);
+  return resp.json();
+}
+
+async function ackBrowserScan(status) {
+  try {
+    await fetch(`${BACKEND_URL}/api/admin/browser-agent/ack`, {
+      method: "POST",
+      headers: buildAuthHeaders(),
+      body: JSON.stringify({ status })
+    });
+  } catch {
+    // ignore ack network errors
+  }
 }
 
 async function notifyHumanOnTelegram(message) {
@@ -347,8 +358,8 @@ async function pushToBackend(jobs) {
 }
 
 async function runOnce() {
-  const allowed = await checkBrowserAgentPermission();
-  if (!allowed) {
+  const state = await fetchBrowserAgentState();
+  if (!state.allowed) {
     console.log("[LocalAgent] CHƯA ĐƯỢC CẤP QUYỀN: Công tắc 'Tự thao tác trình duyệt' trên giao diện Web đang TẮT.");
     console.log("[LocalAgent] Vào mục 'Bộ quét & Chỉ số' trên Web -> bật 'Tự thao tác trình duyệt' rồi chạy lại.");
     return;
@@ -394,6 +405,7 @@ async function runOnce() {
       console.log(`  - [${j.externalId}] ${j.title} | ${j.budgetRaw} | ${j.url}`);
     }
     await pushToBackend(ranked);
+    await ackBrowserScan(`Hoàn tất: đọc ${rawJobs.length} tin vLance, chọn ${ranked.length} việc phù hợp còn hạn sát.`);
   } finally {
     await context.close();
   }
@@ -404,17 +416,21 @@ async function main() {
     await runOnce();
     return;
   }
-  console.log(`[LocalAgent] Chế độ chạy định kỳ mỗi ${INTERVAL_MIN} phút (+ jitter). Nhấn Ctrl+C để dừng.`);
+  console.log(`[LocalAgent] Chế độ lắng nghe nút 'Quét vLance (Trình duyệt)' trên Web (kiểm tra mỗi 5s) + quét định kỳ ${INTERVAL_MIN} phút.`);
+  let lastAutoScanAt = 0;
   while (true) {
     try {
-      await runOnce();
+      const state = await fetchBrowserAgentState();
+      const now = Date.now();
+      const dueAuto = state.allowed && (now - lastAutoScanAt >= INTERVAL_MIN * 60_000);
+      if (state.allowed && (state.scanRequested || dueAuto)) {
+        await runOnce();
+        lastAutoScanAt = Date.now();
+      }
     } catch (err) {
-      console.error("[LocalAgent] Lỗi lượt quét:", err.message);
+      console.error("[LocalAgent] Lỗi vòng lắng nghe:", err.message);
     }
-    const jitterMs = Math.floor(Math.random() * 60_000);
-    const waitMs = INTERVAL_MIN * 60_000 + jitterMs;
-    console.log(`[LocalAgent] Chờ ${(waitMs / 60000).toFixed(1)} phút tới lượt quét tiếp theo...`);
-    await sleep(waitMs);
+    await sleep(5000);
   }
 }
 
