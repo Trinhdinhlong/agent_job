@@ -81,6 +81,16 @@ copilot:
     mode: ${TELEGRAM_MODE:polling}
     bot-token: ${TELEGRAM_BOT_TOKEN:}
     hana-bot-token: ${TELEGRAM_HANA_BOT_TOKEN:}
+    agent-tokens:
+      roxy_pm: ${TELEGRAM_BOT_TOKEN:}
+      fl_scout: ${TELEGRAM_BOT_FL_SCOUT:}
+      fl_writer: ${TELEGRAM_BOT_FL_WRITER:}
+      fl_dev: ${TELEGRAM_BOT_FL_DEV:}
+      fl_qa: ${TELEGRAM_BOT_FL_QA:}
+      fb_pm: ${TELEGRAM_HANA_BOT_TOKEN:}
+      fb_analyst: ${TELEGRAM_BOT_FB_ANALYST:}
+      fb_content: ${TELEGRAM_BOT_FB_CONTENT:}
+      fb_growth: ${TELEGRAM_BOT_FB_GROWTH:}
     chat-id: ${TELEGRAM_CHAT_ID:}
     group-chat-id: ${TELEGRAM_GROUP_CHAT_ID:}
     webhook-secret: ${TELEGRAM_WEBHOOK_SECRET:}

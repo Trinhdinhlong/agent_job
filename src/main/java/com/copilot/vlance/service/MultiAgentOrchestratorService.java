@@ -265,7 +265,7 @@ public class MultiAgentOrchestratorService {
             AgentMemoryEntity spSaved = saveMemoryAndReturn(tenantId, dept, specialist.code(), "CONVERSATION", "AGENT", specialistReply);
             createdTurns.add(toTurnMap(spSaved, specialist));
             if (mirrorToTelegramGroup) {
-                mirrorTurnToGroup(dept, specialist.displayName(), specialistReply);
+                mirrorTurnToGroup(dept, specialist.code(), specialist.displayName(), specialistReply);
             }
         }
 
@@ -273,7 +273,7 @@ public class MultiAgentOrchestratorService {
         AgentMemoryEntity pmSaved = saveMemoryAndReturn(tenantId, dept, pm.code(), "CONVERSATION", "AGENT", pmReply);
         createdTurns.add(toTurnMap(pmSaved, pm));
         if (mirrorToTelegramGroup) {
-            mirrorTurnToGroup(dept, pm.displayName(), pmReply);
+            mirrorTurnToGroup(dept, pm.code(), pm.displayName(), pmReply);
         }
 
         return createdTurns;
@@ -285,7 +285,7 @@ public class MultiAgentOrchestratorService {
                 || lower.contains("tôi không làm") || lower.contains("mình không làm") || lower.startsWith("ưu tiên");
     }
 
-    private void mirrorTurnToGroup(String department, String speakerName, String content) {
+    private void mirrorTurnToGroup(String department, String agentCode, String speakerName, String content) {
         if (telegramApiClient == null || telegramFormatter == null || properties == null) return;
         String groupId = properties.getTelegram().getGroupChatId();
         if (groupId == null || groupId.isBlank()) return;
@@ -295,7 +295,7 @@ public class MultiAgentOrchestratorService {
                 + telegramFormatter.escape(safe)
                 .replaceAll("\\*\\*(.+?)\\*\\*", "<b>$1</b>")
                 .replaceAll("`([^`]+)`", "<code>$1</code>");
-        telegramApiClient.sendHtmlMessageForDepartment(department, groupId, html);
+        telegramApiClient.sendHtmlMessageForAgent(agentCode, department, groupId, html);
     }
 
     private Map<String, Object> toTurnMap(AgentMemoryEntity r, AgentProfile prof) {

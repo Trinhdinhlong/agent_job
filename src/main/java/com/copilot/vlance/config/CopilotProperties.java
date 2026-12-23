@@ -416,10 +416,19 @@ public class CopilotProperties {
         private String mode = "polling";
         private String botToken = "";
         private String hanaBotToken = "";
+        private java.util.Map<String, String> agentTokens = new java.util.LinkedHashMap<>();
         private String chatId = "";
         private String groupChatId = "";
         private String webhookSecret = "";
         private long pollingIntervalMs = 3_000L;
+
+        public java.util.Map<String, String> getAgentTokens() {
+            return agentTokens;
+        }
+
+        public void setAgentTokens(java.util.Map<String, String> agentTokens) {
+            this.agentTokens = agentTokens;
+        }
 
         public String getHanaBotToken() {
             return hanaBotToken;

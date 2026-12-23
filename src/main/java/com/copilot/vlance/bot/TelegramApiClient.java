@@ -46,6 +46,23 @@ public class TelegramApiClient {
     }
 
     /**
+     * Sends a message using the exact employee's dedicated bot token if configured
+     * (e.g. fl_scout, fl_writer, fl_dev, fl_qa, fb_pm, fb_analyst, fb_content, fb_growth),
+     * falling back cleanly to the department PM bot (Hana for FACEBOOK, Roxy for FREELANCE).
+     */
+    public Optional<Long> sendHtmlMessageForAgent(String agentCode, String department, String chatId, String htmlText) {
+        CopilotProperties.Telegram cfg = properties.getTelegram();
+        String token = null;
+        if (agentCode != null && cfg.getAgentTokens() != null) {
+            token = cfg.getAgentTokens().get(agentCode.trim().toLowerCase());
+        }
+        if (token == null || token.isBlank()) {
+            return sendHtmlMessageForDepartment(department, chatId, htmlText);
+        }
+        return sendHtmlMessageWithToken(token, chatId, htmlText, null);
+    }
+
+    /**
      * Sends a message using the department's dedicated bot token (Roxy for FREELANCE, Hana for FACEBOOK).
      * Falls back cleanly to the primary bot token if Hana's dedicated token is not configured yet.
      */
