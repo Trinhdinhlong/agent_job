@@ -4,7 +4,25 @@ const BACKEND_URL = (process.env.BACKEND_URL || "http://localhost:8080").replace
 const ADMIN_USERNAME = process.env.ADMIN_USERNAME || "admin";
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || "";
 const POLL_MS = Number(process.env.STUDY_POLL_MS || 4000);
-const MAX_PAGES = 3;
+const MAX_PAGES = 5;
+
+function cleanSearchQuery(raw) {
+  let q = (raw || "").trim();
+  const stripPhrases = [
+    /mở trình duyệt/gi, /lướt web/gi, /lướt chrome/gi, /mở chrome/gi,
+    /tự học/gi, /học thêm về/gi, /đi học về/gi, /học về/gi, /đọc về/gi,
+    /tìm hiểu trên web/gi, /tìm hiểu về/gi, /nghiên cứu về/gi, /tìm trên mạng/gi,
+    /lên mạng/gi, /giúp anh/gi, /giúp sếp/gi, /đi em/gi, /nhé/gi, /ạ/gi, /cho anh/gi
+  ];
+  for (const rx of stripPhrases) q = q.replace(rx, " ");
+  q = q.replace(/\s+/g, " ").trim();
+  if (!q) return raw.trim();
+  // If user typed a single short term like "agile", enrich for in-depth technical/practical guide
+  if (q.split(/\s+/).length <= 2) {
+    return `${q} hướng dẫn chi tiết thực chiến`;
+  }
+  return q;
+}
 
 if (!ADMIN_PASSWORD) {
   console.error("[StudyBrowser] Missing ADMIN_PASSWORD in environment.");
@@ -69,16 +87,17 @@ async function readPageSlowly(page, url) {
     return null;
   }
 
-  // Visible read-only scroll (never clicks forms/login/post)
-  for (let i = 0; i < 4; i++) {
-    await page.evaluate(() => window.scrollBy(0, Math.round(window.innerHeight * 0.85)));
-    await page.waitForTimeout(1100);
+  // Visible read-only deep scroll (never clicks forms/login/post)
+  for (let i = 0; i < 8; i++) {
+    await page.evaluate(() => window.scrollBy(0, Math.round(window.innerHeight * 0.9)));
+    await page.waitForTimeout(900);
   }
 
   const data = await page.evaluate(() => {
     const clone = document.body.cloneNode(true);
-    clone.querySelectorAll("script, style, nav, footer, header, noscript, iframe").forEach((el) => el.remove());
-    const text = (clone.innerText || "").replace(/\s+/g, " ").trim().slice(0, 4500);
+    clone.querySelectorAll("script, style, nav, footer, header, noscript, iframe, aside").forEach((el) => el.remove());
+    const main = clone.querySelector("article, main, .content, .post-content") || clone;
+    const text = (main.innerText || "").replace(/\s+/g, " ").trim().slice(0, 9000);
     return { title: document.title || location.href, url: location.href, text };
   });
 
@@ -108,20 +127,22 @@ async function runStudyTask(task) {
       const p = await readPageSlowly(page, topicOrUrl);
       if (p) collectedPages.push(p);
     } else {
-      const searchUrl = `https://html.duckduckgo.com/html/?q=${encodeURIComponent(topicOrUrl)}`;
-      console.log(`[StudyBrowser] Tìm nguồn web cho chủ đề: ${topicOrUrl}`);
+      const cleanQuery = cleanSearchQuery(topicOrUrl);
+      const searchUrl = `https://html.duckduckgo.com/html/?q=${encodeURIComponent(cleanQuery)}`;
+      console.log(`[StudyBrowser] Tìm nguồn web chuyên sâu cho: "${cleanQuery}"`);
       await page.goto(searchUrl, { waitUntil: "domcontentloaded", timeout: 25_000 });
       await page.waitForTimeout(1200);
 
       const rawLinks = await page.evaluate(() => {
-        return Array.from(document.querySelectorAll("a.result__a"))
+        return Array.from(document.querySelectorAll(".result:not(.result--ad) a.result__a"))
           .map((a) => a.getAttribute("href") || "")
           .filter(Boolean)
-          .slice(0, 6);
+          .slice(0, 12);
       });
 
       const urls = [];
       for (const href of rawLinks) {
+        if (href.includes("duckduckgo.com/y.js") || href.includes("ad_provider=")) continue;
         let resolved = href;
         if (href.includes("uddg=")) {
           const m = href.match(/uddg=([^&]+)/);
@@ -129,6 +150,7 @@ async function runStudyTask(task) {
         } else if (href.startsWith("//")) {
           resolved = "https:" + href;
         }
+        if (resolved.includes("duckduckgo.com/y.js") || resolved.includes("ad_provider=")) continue;
         if (isSafePublicUrl(resolved) && !urls.includes(resolved)) {
           urls.push(resolved);
         }
