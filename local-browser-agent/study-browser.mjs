@@ -17,11 +17,22 @@ function cleanSearchQuery(raw) {
   for (const rx of stripPhrases) q = q.replace(rx, " ");
   q = q.replace(/\s+/g, " ").trim();
   if (!q) return raw.trim();
-  // If user typed a single short term like "agile", enrich for in-depth technical/practical guide
-  if (q.split(/\s+/).length <= 2) {
-    return `${q} hướng dẫn chi tiết thực chiến`;
+  // Exclude course-selling spam and bias toward real docs/guides
+  if (q.split(/\s+/).length <= 3) {
+    return `${q} tài liệu hướng dẫn -khóa -udemy -coursera`;
   }
-  return q;
+  return `${q} -udemy -coursera -unica`;
+}
+
+const COURSE_SPAM_PATTERNS = [
+  "udemy.com", "coursera.org", "edx.org", "unica.vn", "kyna.vn", "edumall.vn",
+  "pluralsight.com", "skillshare.com", "datacamp.com", "mindx.edu.vn", "funix.edu.vn",
+  "/course/", "/courses/", "khoa-hoc", "hoc-phi", "dang-ky-hoc", "trung-tam-dao-tao"
+];
+
+function isCourseOrSalesUrl(raw) {
+  const lower = (raw || "").toLowerCase();
+  return COURSE_SPAM_PATTERNS.some((p) => lower.includes(p));
 }
 
 if (!ADMIN_PASSWORD) {
@@ -151,6 +162,7 @@ async function runStudyTask(task) {
           resolved = "https:" + href;
         }
         if (resolved.includes("duckduckgo.com/y.js") || resolved.includes("ad_provider=")) continue;
+        if (isCourseOrSalesUrl(resolved)) continue;
         if (isSafePublicUrl(resolved) && !urls.includes(resolved)) {
           urls.push(resolved);
         }
