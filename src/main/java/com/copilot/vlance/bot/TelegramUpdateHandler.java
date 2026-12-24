@@ -46,10 +46,16 @@ public class TelegramUpdateHandler {
     private AgentChatService agentChatService;
     private DeliveryWorkerControlService deliveryWorkerControlService;
     private com.copilot.vlance.service.MultiAgentOrchestratorService multiAgentOrchestrator;
+    private com.copilot.vlance.service.WebLearningService webLearningService;
 
     @Autowired(required = false)
     public void setMultiAgentOrchestrator(com.copilot.vlance.service.MultiAgentOrchestratorService orchestrator) {
         this.multiAgentOrchestrator = orchestrator;
+    }
+
+    @Autowired(required = false)
+    public void setWebLearningService(com.copilot.vlance.service.WebLearningService webLearningService) {
+        this.webLearningService = webLearningService;
     }
 
     @Autowired(required = false)
@@ -117,6 +123,9 @@ public class TelegramUpdateHandler {
         if (text.startsWith("/start")) {
             apiClient.sendHtmlMessageForDepartment(department, chatId,
                     "Dạ chào Sếp! Em là <b>Hana — PM Phòng Facebook</b> cùng đội ngũ <b>Analyst, Content, Growth</b> đã sẵn sàng phân tích và triển khai mảng Facebook cho Sếp ạ.");
+            return;
+        }
+        if (handleStudyCommandIfMatched(chatId, text, department, "fb_pm")) {
             return;
         }
         TenantContext.setTenantId(TenantContext.DEFAULT_TENANT_ID);
@@ -192,8 +201,10 @@ public class TelegramUpdateHandler {
                     /reply &lt;tin khách&gt; hoặc /reply &lt;jobId&gt; | &lt;tin khách&gt; — Phân tích scope-creep &amp; nháp trả lời qua Guard
                     /learn_draft &lt;jobId&gt; | &lt;bản chào giá đã sửa&gt; — Lưu văn phong thật để AI học
                     /start_job &lt;jobId&gt; — Phân rã milestone &amp; khởi tạo workspace SPEC.md / DELIVERY_CHECKLIST.md
-                    /research &lt;chủ đề&gt; — Lên Google tìm hiểu thật (có link nguồn) và lưu vào bộ nhớ riêng
+                    /research &lt;chủ đề&gt; — Lên web tìm hiểu thật (có link nguồn) và lưu vào bộ nhớ riêng
                     /learn_url &lt;link&gt; — Đọc thật trang web/tài liệu và nạp kiến thức vào bộ nhớ riêng
+                    /study_on | /study_off — Bật/tắt nhượng quyền mở Chrome tự lướt đọc &amp; học
+                    /study &lt;chủ đề hoặc link&gt; — Mở Chrome trên máy Sếp lướt đọc thật và báo cáo lại
                     /delegate [jobId] — Nhượng quyền máy tính từ xa (chạy tuần tự việc còn dở, không song song)
                     /resume_worker [ghi chú sửa] — Cho phép Local Delivery Worker tiếp tục sau khi bạn xác thực/nghiệm thu
                     /approve_worker — Đồng ý cấp quyền truy cập app/thư mục cho Agent
@@ -220,6 +231,10 @@ public class TelegramUpdateHandler {
 
         if (text.startsWith("/learn_draft")) {
             handleLearnDraftCommand(chatId, text.length() > 12 ? text.substring(12).trim() : "");
+            return;
+        }
+
+        if (handleStudyCommandIfMatched(chatId, text, "FREELANCE", "roxy_pm")) {
             return;
         }
 
@@ -547,5 +562,35 @@ public class TelegramUpdateHandler {
             log.warn("[Telegram] Dropped unauthorized request from chatId={} (allowedChatId/groupChatId mismatch)", incomingChatId);
         }
         return authorized;
+    }
+
+    private boolean handleStudyCommandIfMatched(String chatId, String text, String department, String agentCode) {
+        if (webLearningService == null) return false;
+        if (text.equals("/study_on")) {
+            webLearningService.setStudyBrowserPermission(true, "telegram:" + chatId);
+            apiClient.sendHtmlMessageForDepartment(department, chatId,
+                    "Dạ Sếp, đã <b>BẬT nhượng quyền Trình duyệt tự học</b>. Sếp nhắn <code>/study &lt;chủ đề hoặc link&gt;</code> (và chạy <code>.\\local-browser-agent\\run-study.ps1</code> trên máy) để em mở Chrome lướt đọc và báo cáo lại ạ!");
+            return true;
+        }
+        if (text.equals("/study_off")) {
+            webLearningService.setStudyBrowserPermission(false, "telegram:" + chatId);
+            apiClient.sendHtmlMessageForDepartment(department, chatId,
+                    "Dạ Sếp, đã <b>THU HỒI nhượng quyền Trình duyệt tự học</b>.");
+            return true;
+        }
+        if (text.startsWith("/study ")) {
+            String topic = text.substring(7).trim();
+            boolean ok = webLearningService.queueStudyBrowserTask(department, agentCode, topic, "telegram:" + chatId);
+            if (!ok) {
+                apiClient.sendHtmlMessageForDepartment(department, chatId,
+                        "Dạ Sếp, quyền Trình duyệt tự học đang TẮT. Sếp nhắn <code>/study_on</code> trước rồi gửi lại <code>/study ...</code> giúp em ạ.");
+            } else {
+                apiClient.sendHtmlMessageForDepartment(department, chatId,
+                        "Dạ Sếp, em đã nhận lệnh <b>mở Chrome lướt đọc &amp; học thật</b> về: <i>"
+                                + formatter.escape(topic) + "</i>.\nSau khi đọc xong em sẽ tóm tắt kèm link nguồn thật báo cáo Sếp ạ!");
+            }
+            return true;
+        }
+        return false;
     }
 }
