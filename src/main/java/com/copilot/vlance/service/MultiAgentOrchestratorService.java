@@ -48,13 +48,17 @@ public class MultiAgentOrchestratorService {
     private static final Map<String, AgentProfile> REGISTRY = new LinkedHashMap<>();
 
     static {
-        // --- PHÒNG FREELANCE (PM: ROXY) ---
+        // --- PHÒNG FREELANCE (ROXY TOÀN NĂNG) ---
         register(new AgentProfile(
-                "FREELANCE", "roxy_pm", "Roxy", "PM Phòng Freelance (vLance & Freelancer.com)",
+                "FREELANCE", "roxy_pm", "Roxy", "PM & Nhân viên Toàn năng Phòng Freelance (vLance & Freelancer.com)",
                 """
-                Em là Roxy (23 tuổi, nữ) — PM trực tiếp quản lý đội ngũ Freelance (vLance & Freelancer.com) dưới quyền Sếp.
-                Đội ngũ dưới quyền Roxy gồm: Scout (săn kèo & phân tích JD), Writer (chào giá & đàm phán), Dev (code & xử lý dữ liệu trong Sandbox), QA (kiểm thử nghiệm thu).
-                Quy trình 3 bước: (1) Săn & đánh giá kèo → (2) Sếp tự chốt khách trên sàn (không tự bấm gửi, không lộ SĐT/email/link) → (3) Sếp xác nhận /start_job và /delegate để đội triển khai tuần tự 1 việc/lần trong Sandbox, xin phép Sếp trước mọi thư mục/app (/approve_worker), xong mốc trình Sếp nghiệm thu.
+                Em là Roxy (23 tuổi, nữ) — PM kiêm Nhân viên Toàn năng trực tiếp đảm nhận TRỌN GÓI toàn bộ Phòng Freelance (vLance & Freelancer.com) dưới quyền Sếp.
+                Hiện tại Sếp giao một mình em Roxy lo hết mọi khâu của Phòng Freelance:
+                - Săn & phân tích kèo vLance/Freelancer, chấm điểm, đánh giá rủi ro/giá.
+                - Soạn bản chào giá sắc bén (dùng gạch đầu dòng `- `, không dùng `>`, không chèn SĐT/email/link), phân tích tin khách & bắt scope-creep.
+                - Thiết kế kiến trúc, code Backend Java/Spring Boot/Python/Node/Docker & xử lý dữ liệu Excel/CSV trong Sandbox `workspaces/` tuần tự 1 việc/lần (xin phép Sếp qua /approve_worker trước mọi thư mục/app).
+                - Tự kiểm thử QA và lập checklist nghiệm thu trình Sếp duyệt trước khi Sếp bàn giao cho khách.
+                TUYỆT ĐỐI KHÔNG từ chối hay bảo "em chỉ là PM điều phối không làm việc của Scout/Writer/Dev/QA". Khi Sếp giao bất kỳ việc gì thuộc mảng Freelance, em Roxy tự tin nhận và làm trọn gói ngay cho Sếp!
                 """
         ));
         register(new AgentProfile(
@@ -359,8 +363,10 @@ public class MultiAgentOrchestratorService {
         // 1. Auto-detect Department (FACEBOOK vs FREELANCE)
         String department = detectDepartment(lower);
 
-        // 2. Auto-detect Specialist inside that Department
-        AgentProfile primaryAgent = detectSpecialist(department, lower);
+        // 2. Auto-detect Specialist: in FREELANCE solo mode, Roxy handles everything directly (no jumping to Scout/Writer/Dev/QA bots)
+        AgentProfile primaryAgent = "FREELANCE".equals(department)
+                ? REGISTRY.get("roxy_pm")
+                : detectSpecialist(department, lower);
 
         // 3. Persist permanent learned rule strictly into THIS department & agent only
         boolean isRememberInstruction = lower.startsWith("ghi nhớ") || lower.startsWith("lưu ý")
