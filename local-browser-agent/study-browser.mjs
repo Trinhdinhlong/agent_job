@@ -92,6 +92,7 @@ async function runStudyTask(task) {
   console.log(`[StudyBrowser] Bắt đầu phiên tự học (${department} / ${agentCode}): ${topicOrUrl}`);
 
   const browser = await chromium.launch({
+    channel: "chrome",
     headless: false,
     args: ["--disable-blink-features=AutomationControlled"]
   });
