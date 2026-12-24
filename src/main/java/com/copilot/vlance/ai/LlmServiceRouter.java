@@ -110,6 +110,16 @@ public class LlmServiceRouter implements LlmService {
     }
 
     @Override
+    public WebResearchResult researchWithWebSearch(String systemPrompt, String query) {
+        LlmService delegate = resolve();
+        String model = budgetGuard.selectModelForTask("CHAT");
+        int inputTokens = budgetGuard.estimateTokens(systemPrompt + " " + query);
+        return metered(null, "WEB_RESEARCH", delegate.providerName(), model, inputTokens,
+                () -> delegate.researchWithWebSearch(systemPrompt, query),
+                res -> budgetGuard.estimateTokens(res.answer()) + 80);
+    }
+
+    @Override
     public String providerName() {
         return resolve().providerName();
     }

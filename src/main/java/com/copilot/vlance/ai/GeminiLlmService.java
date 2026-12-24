@@ -118,6 +118,75 @@ public class GeminiLlmService implements LlmService {
     }
 
     @Override
+    public WebResearchResult researchWithWebSearch(String systemPrompt, String query) {
+        CopilotProperties.Llm cfg = properties.getLlm();
+        String baseUrl = (cfg.getBaseUrl() == null || cfg.getBaseUrl().isBlank()) ? DEFAULT_BASE_URL : cfg.getBaseUrl();
+        String override = LlmServiceRouter.currentModelOverride();
+        String model = (override != null && !override.isBlank())
+                ? override
+                : ((cfg.getModel() == null || cfg.getModel().isBlank()) ? "gemini-3.1-flash-lite" : cfg.getModel());
+        String url = String.format("%s/models/%s:generateContent?key=%s", baseUrl, model, cfg.getApiKey());
+
+        Map<String, Object> generationConfig = new LinkedHashMap<>();
+        generationConfig.put("temperature", 0.3);
+
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("systemInstruction", Map.of("parts", List.of(Map.of("text", systemPrompt))));
+        body.put("contents", List.of(Map.of("role", "user", "parts", List.of(Map.of("text", query)))));
+        body.put("tools", List.of(Map.of("google_search", Map.of())));
+        body.put("generationConfig", generationConfig);
+
+        String responseBody = retryExecutor.executeWithRetry("gemini.googleSearch", () ->
+                restClient.post()
+                        .uri(url)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .accept(MediaType.APPLICATION_JSON)
+                        .body(body)
+                        .exchange((req, res) -> {
+                            byte[] rawBytes = res.getBody() == null ? new byte[0] : res.getBody().readAllBytes();
+                            String txt = new String(rawBytes, java.nio.charset.StandardCharsets.UTF_8);
+                            if (res.getStatusCode().isError()) {
+                                throw new org.springframework.web.client.HttpServerErrorException(
+                                        res.getStatusCode(),
+                                        "Gemini Search HTTP " + res.getStatusCode().value() + ": "
+                                                + txt.substring(0, Math.min(200, txt.length()))
+                                );
+                            }
+                            return txt;
+                        }));
+
+        try {
+            JsonNode root = objectMapper.readTree(responseBody);
+            JsonNode candidate = root.path("candidates").path(0);
+            StringBuilder textBuilder = new StringBuilder();
+            for (JsonNode part : candidate.path("content").path("parts")) {
+                String t = part.path("text").asText("");
+                if (!t.isBlank()) {
+                    if (!textBuilder.isEmpty()) textBuilder.append("\n");
+                    textBuilder.append(t);
+                }
+            }
+            List<WebSource> sources = new java.util.ArrayList<>();
+            java.util.Set<String> seenUrls = new java.util.HashSet<>();
+            for (JsonNode chunk : candidate.path("groundingMetadata").path("groundingChunks")) {
+                JsonNode web = chunk.path("web");
+                String uri = web.path("uri").asText("").trim();
+                String title = web.path("title").asText("").trim();
+                if (!uri.isBlank() && seenUrls.add(uri)) {
+                    sources.add(new WebSource(title.isBlank() ? uri : title, uri));
+                }
+            }
+            String answer = textBuilder.toString().trim();
+            if (answer.isBlank()) {
+                throw new IllegalStateException("Empty grounded response from Gemini Search");
+            }
+            return new WebResearchResult(answer, sources);
+        } catch (Exception ex) {
+            throw new IllegalStateException("Failed parsing Gemini Search response: " + ex.getMessage(), ex);
+        }
+    }
+
+    @Override
     public String providerName() {
         return "gemini";
     }

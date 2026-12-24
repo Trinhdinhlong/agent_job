@@ -21,5 +21,12 @@ public interface LlmService {
         return "";
     }
 
+    default WebResearchResult researchWithWebSearch(String systemPrompt, String query) {
+        return new WebResearchResult(chat(systemPrompt, query), java.util.List.of());
+    }
+
+    record WebSource(String title, String url) {}
+    record WebResearchResult(String answer, java.util.List<WebSource> sources) {}
+
     String providerName();
 }

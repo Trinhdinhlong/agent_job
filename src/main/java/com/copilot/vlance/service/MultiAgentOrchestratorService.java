@@ -136,6 +136,12 @@ public class MultiAgentOrchestratorService {
     private TelegramApiClient telegramApiClient;
     private TelegramMessageFormatter telegramFormatter;
     private CopilotProperties properties;
+    private WebLearningService webLearningService;
+
+    @Autowired(required = false)
+    public void setWebLearningService(WebLearningService webLearningService) {
+        this.webLearningService = webLearningService;
+    }
 
     @Autowired(required = false)
     public void setTelegramBeans(TelegramApiClient telegramApiClient,
@@ -247,7 +253,8 @@ public class MultiAgentOrchestratorService {
                 auditLogService.record(actor, "AGENT_LEARNED_RULE", target.code(), target.department(), "Saved direct rule");
             }
             saveMemory(tenantId, target.department(), target.code(), "DIRECT_CHAT", "USER", text);
-            String reply = callSingleAgent(tenantId, target, text, jobsCtx, "", "DIRECT_CHAT");
+            String webDirect = tryHandleWebLearning(target.department(), target, text, lower, actor);
+            String reply = webDirect != null ? webDirect : callSingleAgent(tenantId, target, text, jobsCtx, "", "DIRECT_CHAT");
             AgentMemoryEntity saved = saveMemoryAndReturn(tenantId, target.department(), target.code(), "DIRECT_CHAT", "AGENT", reply);
             createdTurns.add(toTurnMap(saved, target));
             return createdTurns;
@@ -263,6 +270,17 @@ public class MultiAgentOrchestratorService {
             auditLogService.record(actor, "AGENT_LEARNED_RULE", pm.code(), dept, "Saved room rule");
         }
         saveMemory(tenantId, dept, pm.code(), "ROOM_CHAT", "USER", text);
+
+        // Real Web Research / URL Learning in Room
+        String webRoom = tryHandleWebLearning(dept, specialist, text, lower, actor);
+        if (webRoom != null) {
+            AgentMemoryEntity saved = saveMemoryAndReturn(tenantId, dept, specialist.code(), "ROOM_CHAT", "AGENT", webRoom);
+            createdTurns.add(toTurnMap(saved, specialist));
+            if (mirrorToTelegramGroup) {
+                mirrorTurnToGroup(dept, specialist.code(), specialist.displayName(), webRoom);
+            }
+            return createdTurns;
+        }
 
         String specialistReply = "";
         boolean directMentionSpecialistOnly = !specialist.code().equals(pm.code())
@@ -380,6 +398,16 @@ public class MultiAgentOrchestratorService {
         // Save user message into THIS agent's isolated conversation memory
         saveMemory(tenantId, department, primaryAgent.code(), "CONVERSATION", "USER", text);
 
+        // 3b. Real Web Research / URL Learning trigger (anti-hallucination: actually fetches web!)
+        String webLearnReply = tryHandleWebLearning(department, primaryAgent, text, lower, actor);
+        if (webLearnReply != null) {
+            saveMemory(tenantId, department, primaryAgent.code(), "CONVERSATION", "AGENT", webLearnReply);
+            String header = String.format("[%s — %s]\n",
+                    "FACEBOOK".equals(department) ? "Phòng Facebook" : "Phòng Freelance",
+                    primaryAgent.displayName());
+            return header + webLearnReply;
+        }
+
         // 4. Optional internal handoff if user asks PM for a broad multi-angle plan
         String specialistBrief = "";
         if ("fb_pm".equals(primaryAgent.code()) && (lower.contains("kiếm tiền") || lower.contains("phân tích") || lower.contains("hướng đi") || lower.contains("chưa có dự định"))) {
@@ -433,6 +461,7 @@ public class MultiAgentOrchestratorService {
                 QUY TẮC BẮT BUỘC:
                 - Luôn gọi người dùng là "Sếp" và tự xưng là "em" (hoặc tên của em). TUYỆT ĐỐI KHÔNG gọi "bạn" hay xưng "tôi".
                 - Trả lời ngắn gọn, sắc bén, dùng gạch đầu dòng `- ` (không dùng `>`), đi thẳng vào vấn đề bằng tiếng Việt.
+                - CHỐNG NÓI PHÉT (BẮT BUỘC): TUYỆT ĐỐI KHÔNG được bịa rằng em vừa "quét web", "tải tài liệu", "đọc sách", hay "nạp dữ liệu từ internet" nếu không có URL nguồn thật do hệ thống cung cấp. Khi Sếp muốn em lên mạng học thật, hãy hướng dẫn Sếp gõ `/research <chủ đề>` hoặc `/learn_url <link>`.
                 - Chỉ nói trong đúng phạm vi chuyên môn của em; không bịa đặt dữ liệu và không trộn kiến thức từ phòng ban khác.
                 """).append("\n");
 
@@ -539,6 +568,33 @@ public class MultiAgentOrchestratorService {
         e.setSender(sender);
         e.setContent(LogMasker.mask(content == null ? "" : content));
         memoryRepository.save(e);
+    }
+
+    private String tryHandleWebLearning(String department, AgentProfile agent, String text, String lower, String actor) {
+        if (webLearningService == null) return null;
+        if (lower.startsWith("/learn_url ")) {
+            return webLearningService.learnFromUrl(department, agent.code(), agent.displayName(),
+                    text.substring(11).trim(), actor);
+        }
+        if (lower.startsWith("/research ")) {
+            return webLearningService.learnFromTopic(department, agent.code(), agent.displayName(),
+                    text.substring(10).trim(), actor);
+        }
+        // Natural URL learning: message contains an http(s) link + learning verb
+        java.util.regex.Matcher urlMatcher = java.util.regex.Pattern.compile("https?://\\S+").matcher(text);
+        if (urlMatcher.find() && (lower.contains("học") || lower.contains("đọc") || lower.contains("quét") || lower.contains("nghiên cứu"))) {
+            return webLearningService.learnFromUrl(department, agent.code(), agent.displayName(),
+                    urlMatcher.group(), actor);
+        }
+        // Natural web research trigger
+        boolean wantsLiveSearch = lower.contains("lên mạng") || lower.contains("tìm trên mạng")
+                || lower.contains("quét mạng") || lower.contains("search google")
+                || lower.contains("tìm hiểu trên web") || lower.contains("tìm tài liệu")
+                || lower.contains("quét tài liệu") || lower.contains("tự học trên mạng");
+        if (wantsLiveSearch) {
+            return webLearningService.learnFromTopic(department, agent.code(), agent.displayName(), text, actor);
+        }
+        return null;
     }
 
     private String truncate(String s, int max) {

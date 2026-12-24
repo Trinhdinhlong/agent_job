@@ -192,6 +192,8 @@ public class TelegramUpdateHandler {
                     /reply &lt;tin khách&gt; hoặc /reply &lt;jobId&gt; | &lt;tin khách&gt; — Phân tích scope-creep &amp; nháp trả lời qua Guard
                     /learn_draft &lt;jobId&gt; | &lt;bản chào giá đã sửa&gt; — Lưu văn phong thật để AI học
                     /start_job &lt;jobId&gt; — Phân rã milestone &amp; khởi tạo workspace SPEC.md / DELIVERY_CHECKLIST.md
+                    /research &lt;chủ đề&gt; — Lên Google tìm hiểu thật (có link nguồn) và lưu vào bộ nhớ riêng
+                    /learn_url &lt;link&gt; — Đọc thật trang web/tài liệu và nạp kiến thức vào bộ nhớ riêng
                     /delegate [jobId] — Nhượng quyền máy tính từ xa (chạy tuần tự việc còn dở, không song song)
                     /resume_worker [ghi chú sửa] — Cho phép Local Delivery Worker tiếp tục sau khi bạn xác thực/nghiệm thu
                     /approve_worker — Đồng ý cấp quyền truy cập app/thư mục cho Agent
@@ -218,6 +220,22 @@ public class TelegramUpdateHandler {
 
         if (text.startsWith("/learn_draft")) {
             handleLearnDraftCommand(chatId, text.length() > 12 ? text.substring(12).trim() : "");
+            return;
+        }
+
+        if (text.startsWith("/research") || text.startsWith("/learn_url")) {
+            if (agentChatService != null) {
+                String dept = multiAgentOrchestrator != null ? multiAgentOrchestrator.detectDepartmentForText(text) : "FREELANCE";
+                String aiReply = agentChatService.replyForTelegram(text, "telegram:" + chatId);
+                String safeReply = aiReply == null ? "" : aiReply.trim();
+                if (safeReply.length() > 3800) {
+                    safeReply = safeReply.substring(0, 3800) + "\n...(Sếp xem đầy đủ trên Web UI ạ)";
+                }
+                String formattedHtml = formatter.escape(safeReply)
+                        .replaceAll("\\*\\*(.+?)\\*\\*", "<b>$1</b>")
+                        .replaceAll("`([^`]+)`", "<code>$1</code>");
+                apiClient.sendHtmlMessageForDepartment(dept, chatId, formattedHtml);
+            }
             return;
         }
 
