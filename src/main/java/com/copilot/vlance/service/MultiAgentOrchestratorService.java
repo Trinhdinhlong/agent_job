@@ -586,11 +586,24 @@ public class MultiAgentOrchestratorService {
             return webLearningService.learnFromUrl(department, agent.code(), agent.displayName(),
                     urlMatcher.group(), actor);
         }
-        // Natural web research trigger
+        // Natural browser study trigger (opens visible Chrome if run-study.ps1 is running)
+        boolean wantsBrowserScroll = (lower.contains("mở trình duyệt") || lower.contains("lướt web")
+                || lower.contains("lướt chrome") || lower.contains("mở chrome"))
+                && (lower.contains("học") || lower.contains("đọc") || lower.contains("tìm") || lower.contains("xem"));
+        if (wantsBrowserScroll) {
+            boolean queued = webLearningService.queueStudyBrowserTask(department, agent.code(), text, actor);
+            if (queued) {
+                return "Dạ Sếp, em đã tự kích hoạt Trình duyệt tự học để mở Chrome lướt đọc về: \"" + text
+                        + "\". Đọc xong em sẽ tóm tắt kèm link nguồn thật báo cáo Sếp ngay ạ!";
+            }
+        }
+        // Natural web research trigger (zero slash commands needed!)
         boolean wantsLiveSearch = lower.contains("lên mạng") || lower.contains("tìm trên mạng")
                 || lower.contains("quét mạng") || lower.contains("search google")
                 || lower.contains("tìm hiểu trên web") || lower.contains("tìm tài liệu")
-                || lower.contains("quét tài liệu") || lower.contains("tự học trên mạng");
+                || lower.contains("quét tài liệu") || lower.contains("tự học")
+                || lower.startsWith("học về ") || lower.contains("đi học về ")
+                || lower.contains("học thêm về ") || lower.contains("nghiên cứu về ");
         if (wantsLiveSearch) {
             return webLearningService.learnFromTopic(department, agent.code(), agent.displayName(), text, actor);
         }

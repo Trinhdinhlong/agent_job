@@ -41,9 +41,9 @@ public class WebLearningService {
     private TelegramMessageFormatter telegramFormatter;
     private CopilotProperties properties;
 
-    private final AtomicBoolean studyBrowserAllowed = new AtomicBoolean(false);
+    private final AtomicBoolean studyBrowserAllowed = new AtomicBoolean(true);
     private final AtomicReference<Map<String, Object>> pendingStudyTask = new AtomicReference<>(null);
-    private final AtomicReference<String> lastStudyStatus = new AtomicReference<>("Sẵn sàng (đang tắt nhượng quyền trình duyệt tự học)");
+    private final AtomicReference<String> lastStudyStatus = new AtomicReference<>("Sẵn sàng nhận lệnh học tự nhiên từ Telegram/Web");
 
     @Autowired(required = false)
     public void setTelegramBeans(TelegramApiClient telegramApiClient,
