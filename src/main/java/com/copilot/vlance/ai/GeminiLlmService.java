@@ -118,6 +118,62 @@ public class GeminiLlmService implements LlmService {
     }
 
     @Override
+    public String chatWithImage(String systemPrompt, String userMessage, byte[] imageBytes, String mimeType) {
+        if (imageBytes == null || imageBytes.length == 0) {
+            return chat(systemPrompt, userMessage);
+        }
+        CopilotProperties.Llm cfg = properties.getLlm();
+        String baseUrl = (cfg.getBaseUrl() == null || cfg.getBaseUrl().isBlank()) ? DEFAULT_BASE_URL : cfg.getBaseUrl();
+        String override = LlmServiceRouter.currentModelOverride();
+        String model = (override != null && !override.isBlank())
+                ? override
+                : ((cfg.getModel() == null || cfg.getModel().isBlank()) ? "gemini-3.1-flash-lite" : cfg.getModel());
+        String url = String.format("%s/models/%s:generateContent?key=%s", baseUrl, model, cfg.getApiKey());
+
+        String b64 = java.util.Base64.getEncoder().encodeToString(imageBytes);
+        String safeMime = (mimeType == null || mimeType.isBlank()) ? "image/jpeg" : mimeType;
+
+        Map<String, Object> body = Map.of(
+                "systemInstruction", Map.of("parts", List.of(Map.of("text", systemPrompt))),
+                "contents", List.of(Map.of("role", "user", "parts", List.of(
+                        Map.of("text", userMessage == null || userMessage.isBlank() ? "Phân tích chi tiết hình ảnh này." : userMessage),
+                        Map.of("inlineData", Map.of("mimeType", safeMime, "data", b64))
+                ))),
+                "generationConfig", Map.of("temperature", 0.35)
+        );
+
+        String responseBody = retryExecutor.executeWithRetry("gemini.vision", () ->
+                restClient.post()
+                        .uri(url)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .accept(MediaType.APPLICATION_JSON)
+                        .body(body)
+                        .exchange((req, res) -> {
+                            byte[] rawBytes = res.getBody() == null ? new byte[0] : res.getBody().readAllBytes();
+                            String txt = new String(rawBytes, java.nio.charset.StandardCharsets.UTF_8);
+                            if (res.getStatusCode().isError()) {
+                                throw new org.springframework.web.client.HttpServerErrorException(
+                                        res.getStatusCode(),
+                                        "Gemini Vision HTTP " + res.getStatusCode().value() + ": "
+                                                + txt.substring(0, Math.min(200, txt.length()))
+                                );
+                            }
+                            return txt;
+                        }));
+
+        try {
+            JsonNode root = objectMapper.readTree(responseBody);
+            JsonNode textNode = root.path("candidates").path(0).path("content").path("parts").path(0).path("text");
+            if (textNode.isMissingNode() || textNode.asText().isBlank()) {
+                throw new IllegalStateException("Empty vision response from Gemini API");
+            }
+            return textNode.asText().trim();
+        } catch (Exception ex) {
+            throw new IllegalStateException("Failed reading Gemini Vision response: " + ex.getMessage(), ex);
+        }
+    }
+
+    @Override
     public WebResearchResult researchWithWebSearch(String systemPrompt, String query) {
         CopilotProperties.Llm cfg = properties.getLlm();
         String baseUrl = (cfg.getBaseUrl() == null || cfg.getBaseUrl().isBlank()) ? DEFAULT_BASE_URL : cfg.getBaseUrl();

@@ -117,7 +117,12 @@ public class TelegramUpdateHandler {
         }
         String chatId = message.path("chat").path("id").asText("");
         String text = message.path("text").asText("").trim();
-        if (chatId.isBlank() || text.isBlank() || !isAuthorizedChat(chatId)) {
+        boolean hasPhoto = message.has("photo") && message.path("photo").isArray() && message.path("photo").size() > 0;
+        if (chatId.isBlank() || (text.isBlank() && !hasPhoto) || !isAuthorizedChat(chatId)) {
+            return;
+        }
+        if (hasPhoto) {
+            handlePhotoMessage(chatId, message, department, "fb_pm", properties.getTelegram().getHanaBotToken());
             return;
         }
         if (text.startsWith("/start")) {
@@ -153,7 +158,25 @@ public class TelegramUpdateHandler {
     private void handleMessage(JsonNode message) {
         String chatId = message.path("chat").path("id").asText("");
         String text = message.path("text").asText("").trim();
-        if (chatId.isBlank() || text.isBlank()) {
+        boolean hasPhoto = message.has("photo") && message.path("photo").isArray() && message.path("photo").size() > 0;
+        if (chatId.isBlank() || (text.isBlank() && !hasPhoto)) {
+            return;
+        }
+
+        if (hasPhoto) {
+            Optional<Long> resolvedTenant = telegramLinkService.resolveTenantIdForChat(chatId);
+            if (resolvedTenant.isEmpty()) {
+                if (!isAuthorizedChat(chatId)) {
+                    return;
+                }
+                resolvedTenant = Optional.of(TenantContext.DEFAULT_TENANT_ID);
+            }
+            TenantContext.setTenantId(resolvedTenant.get());
+            try {
+                handlePhotoMessage(chatId, message, "FREELANCE", "roxy_pm", properties.getTelegram().getBotToken());
+            } finally {
+                TenantContext.clear();
+            }
             return;
         }
 
@@ -542,6 +565,39 @@ public class TelegramUpdateHandler {
         } catch (Exception ex) {
             log.error("[Telegram] Callback {} failed for job {}: {}", action, jobId, ex.getMessage());
             apiClient.answerCallbackQuery(callbackId, "Lỗi xử lý: " + ex.getMessage());
+        }
+    }
+
+    private void handlePhotoMessage(String chatId, JsonNode message, String department, String agentCode, String botToken) {
+        if (multiAgentOrchestrator == null) {
+            return;
+        }
+        JsonNode photos = message.path("photo");
+        String fileId = photos.get(photos.size() - 1).path("file_id").asText("");
+        String caption = message.path("caption").asText("").trim();
+        byte[] bytes = apiClient.downloadFileBytes(botToken, fileId);
+        if (bytes == null || bytes.length == 0) {
+            apiClient.sendHtmlMessageForDepartment(department, chatId,
+                    "Dạ Sếp, em chưa tải được ảnh từ Telegram, Sếp gửi lại giúp em nhé!");
+            return;
+        }
+        TenantContext.setTenantId(TenantContext.DEFAULT_TENANT_ID);
+        try {
+            String reply = multiAgentOrchestrator.handleImageMessage(
+                    department, agentCode, caption, bytes, "image/jpeg", "telegram:" + chatId);
+            String safeReply = reply == null ? "" : reply.trim();
+            if (safeReply.length() > 3800) {
+                safeReply = safeReply.substring(0, 3800) + "...";
+            }
+            String formattedHtml = formatter.escape(safeReply)
+                    .replaceAll("\\*\\*(.+?)\\*\\*", "<b>$1</b>")
+                    .replaceAll("`([^`]+)`", "<code>$1</code>");
+            apiClient.sendHtmlMessageForAgent(agentCode, department, chatId, formattedHtml);
+        } catch (Exception ex) {
+            apiClient.sendHtmlMessageForDepartment(department, chatId,
+                    "Dạ Sếp, phân tích ảnh vừa gặp lỗi tạm thời (" + formatter.escape(ex.getMessage()) + "). Sếp gửi lại giúp em nhé!");
+        } finally {
+            TenantContext.clear();
         }
     }
 

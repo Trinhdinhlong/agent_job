@@ -434,6 +434,51 @@ public class MultiAgentOrchestratorService {
         return header + reply;
     }
 
+    /**
+     * Analyzes an image sent by Sếp (e.g., job screenshot, UI mockup, Facebook metrics)
+     * using Gemini Vision strictly inside the target department's isolated persona & memory.
+     */
+    @Transactional
+    public String handleImageMessage(String department,
+                                     String agentCode,
+                                     String caption,
+                                     byte[] imageBytes,
+                                     String mimeType,
+                                     String actor) {
+        String dept = "FACEBOOK".equalsIgnoreCase(department) ? "FACEBOOK" : "FREELANCE";
+        String code = (agentCode == null || agentCode.isBlank())
+                ? ("FACEBOOK".equals(dept) ? "fb_pm" : "roxy_pm")
+                : agentCode.trim();
+        AgentProfile agent = REGISTRY.getOrDefault(code, REGISTRY.get("roxy_pm"));
+        Long tenantId = TenantContext.currentTenantId();
+
+        String promptText = (caption == null || caption.isBlank())
+                ? "Sếp vừa gửi hình ảnh này. Em hãy đọc kỹ toàn bộ chữ, thông số, yêu cầu, ngân sách/chỉ số trong ảnh rồi phân tích chi tiết và đề xuất hành động cụ thể trình Sếp."
+                : caption.trim();
+
+        String isolatedRules = loadIsolatedMemory(tenantId, dept, agent.code(), "LEARNED_RULE");
+        StringBuilder sys = new StringBuilder();
+        sys.append(agent.domainInstructions()).append("\n\n");
+        sys.append("""
+                QUY TẮC BẮT BUỘC:
+                - Luôn gọi người dùng là "Sếp" và tự xưng là "em". TUYỆT ĐỐI KHÔNG gọi "bạn" hay xưng "tôi".
+                - Đọc chính xác nội dung nhìn thấy trong ảnh, dùng gạch đầu dòng `- `, không dùng `>`, không bịa thông tin không có trong ảnh.
+                """).append("\n");
+        if (!isolatedRules.isBlank()) {
+            sys.append("Quy tắc Sếp đã dặn:\n").append(isolatedRules).append("\n");
+        }
+
+        String reply = llmService.chatWithImage(sys.toString(), promptText, imageBytes, mimeType);
+        saveMemory(tenantId, dept, agent.code(), "CONVERSATION", "USER", "[ẢNH SẾP GỬI] " + promptText);
+        saveMemory(tenantId, dept, agent.code(), "CONVERSATION", "AGENT", reply);
+        auditLogService.record(actor, "AGENT_VISION_ANALYZE", agent.code(), dept, "Analyzed image (" + imageBytes.length + " bytes)");
+
+        String header = String.format("[%s — %s]\n",
+                "FACEBOOK".equals(dept) ? "Phòng Facebook" : "Phòng Freelance",
+                agent.displayName());
+        return header + reply;
+    }
+
     private String callSingleAgent(Long tenantId,
                                    AgentProfile agent,
                                    String userMessage,

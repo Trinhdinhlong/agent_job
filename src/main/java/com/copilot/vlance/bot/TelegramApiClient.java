@@ -158,6 +158,28 @@ public class TelegramApiClient {
         return objectMapper.createArrayNode();
     }
 
+    public byte[] downloadFileBytes(String botToken, String fileId) {
+        if (!properties.getTelegram().isEnabled() || botToken == null || botToken.isBlank()
+                || fileId == null || fileId.isBlank()) {
+            return null;
+        }
+        try {
+            String metaUrl = TELEGRAM_API_BASE + botToken + "/getFile?file_id=" + fileId;
+            String metaResp = restClient.get().uri(metaUrl).retrieve().body(String.class);
+            JsonNode root = objectMapper.readTree(metaResp);
+            String filePath = root.path("result").path("file_path").asText("");
+            if (!root.path("ok").asBoolean(false) || filePath.isBlank()) {
+                return null;
+            }
+            String fileUrl = "https://api.telegram.org/file/bot" + botToken + "/" + filePath;
+            return restClient.get().uri(fileUrl).exchange((req, res) ->
+                    res.getStatusCode().isError() || res.getBody() == null ? null : res.getBody().readAllBytes());
+        } catch (Exception ex) {
+            log.warn("[Telegram] downloadFileBytes failed: {}", ex.getMessage());
+            return null;
+        }
+    }
+
     private String apiUrl(String method) {
         return TELEGRAM_API_BASE + properties.getTelegram().getBotToken().trim() + "/" + method;
     }

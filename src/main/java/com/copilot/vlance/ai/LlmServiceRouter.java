@@ -110,6 +110,16 @@ public class LlmServiceRouter implements LlmService {
     }
 
     @Override
+    public String chatWithImage(String systemPrompt, String userMessage, byte[] imageBytes, String mimeType) {
+        LlmService delegate = resolve();
+        String model = budgetGuard.selectModelForTask("CHAT");
+        int inputTokens = budgetGuard.estimateTokens(systemPrompt + " " + userMessage) + 300;
+        return metered(null, "VISION_CHAT", delegate.providerName(), model, inputTokens,
+                () -> delegate.chatWithImage(systemPrompt, userMessage, imageBytes, mimeType),
+                budgetGuard::estimateTokens);
+    }
+
+    @Override
     public WebResearchResult researchWithWebSearch(String systemPrompt, String query) {
         LlmService delegate = resolve();
         String model = budgetGuard.selectModelForTask("CHAT");

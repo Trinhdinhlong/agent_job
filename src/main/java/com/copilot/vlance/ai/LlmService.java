@@ -21,6 +21,10 @@ public interface LlmService {
         return "";
     }
 
+    default String chatWithImage(String systemPrompt, String userMessage, byte[] imageBytes, String mimeType) {
+        return chat(systemPrompt, userMessage);
+    }
+
     default WebResearchResult researchWithWebSearch(String systemPrompt, String query) {
         return new WebResearchResult(chat(systemPrompt, query), java.util.List.of());
     }
